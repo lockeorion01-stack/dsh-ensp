@@ -10,6 +10,8 @@
 - **完整流程**：从生成拓扑、配置前探查、下发命令，到等待收敛、执行断言和整理证据。
 - **可追溯结果**：支持变更预览、控制台锁、工程配置检查点、控制台诊断和脱敏日志导出；验收区分通过、失败、错误和未执行。
 
+> **配套实战案例**：[dsh-ensp-fusion-cases](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases) 提供园区网实战与 OSPF 单区域案例、配置清单和验收计划。首次使用先完成[快速开始](#快速开始)，再按[实战案例与关联仓库](#实战案例与关联仓库)选择实验。
+
 当前源码候选 **1.1.6**，支持 DSH 0.2.2-rc.1、rc.3 和 rc.5。批量 CLI 继承视图及保存选项，日志可按原始 ID 选择后脱敏。绘图技能通过 ensp_topo 离线检查和修正标签重叠，输出可编辑的拓扑副本。[1.1.6 更新说明](docs/releases/1.1.6.zh-CN.md)
 
 候选包含 [M1 失败判定与崩溃取证](docs/M1-IMPLEMENTATION.zh-CN.md)和 [M2 取消与统一截止时间](docs/M2-IMPLEMENTATION.zh-CN.md)。取消后可查看动作是否已停止，再决定如何恢复。
@@ -122,6 +124,25 @@ MCP 使用 stdio。GUI 和 Word 功能的解释器可分别通过 `--python`、`
 
 这些命令映射到源码 `bin/` 中的对应入口；直接从源码运行时使用 `node bin/<入口文件>`。各入口支持 `--help`。
 
+## 实战案例与关联仓库
+
+本仓库 **dsh-ensp-fusion** 维护插件源码、DSH/MCP/CLI 入口、工具实现、安装部署和版本说明；配套仓库 **[dsh-ensp-fusion-cases](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases)** 维护实战过程、工具调用示例与可供修改的 JSON 计划。案例通过本项目的工具执行实验，案例文件可保存在独立工作区。
+
+| 案例与入口 | 适合学习的内容 | 配套文件 |
+| --- | --- | --- |
+| [OSPF 单区域：场景蓝图](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases/blob/main/docs/02-场景蓝图-OSPF单区域.md) | 从三台 AR2220 的场景蓝图出发，生成拓扑与地址配置，预览并补全协议配置，执行断言、验收和报告取证 | [OSPF 验收计划](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases/blob/main/examples/plan-ospf-single.json) |
+| [恒睿园区网：综合实战](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases/blob/main/docs/01-园区网实战-恒睿园区网.md) | 多设备实验组织、MSTP 域统一、双出口 HRP、财务域路由及验收取证 | [园区验收计划](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases/blob/main/examples/plan-hengrui-accept.json) / [批量 MSTP 配置](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases/blob/main/examples/batch-mstp-13.json) |
+
+建议按以下顺序使用：
+
+1. 按本仓库的[环境与兼容性](#环境与兼容性)、[快速开始](#快速开始)及[部署手册](docs/DEPLOYMENT.zh-CN.md)完成安装，并通过 `ensp_status` 确认当前会话实际加载的插件版本。
+2. 首次实践从 OSPF 案例开始，熟悉“蓝图 → 拓扑 → 配置预览 → 下发 → 收敛 → 验收 → 取证”；需要综合方案时，再参考园区案例。[场景实验说明](docs/SCENARIO-LABS.zh-CN.md)说明了自动生成的配置范围和需要补全的协议配置。
+3. 在线阅读案例，或使用 `git clone https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases.git` 单独获取[示例文件](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases/tree/main/examples)。按实际环境核对拓扑路径、设备名、接口、控制台端口和断言条件，先执行 `dry_run:true` 预览，再显式下发配置。
+
+**路径与断言**：案例仓库的 `examples/` 提供 JSON 计划，未附带案例中引用的 `.topo`、设备运行目录和现场产物；拓扑需先生成或自行准备。`ensp_labtest` 默认将计划内的 `topology_path` 相对计划文件所在目录解析：例如 `plan-ospf-single.json` 的默认值为 `ospf-single.topo`，应将两者放在同一目录，或将 `topology_path` 修改为实际的相对路径。计划中显式设置 `topology_base:"workspace"` 时才相对工具工作区解析。批量配置清单也需复核 `expect` 与命令的对应关系；验收判据见[统一验收说明](docs/ACCEPTANCE-RUNNER.zh-CN.md)。
+
+案例记录的是对应实验的环境与过程，不代表所有设备、固件或业务已通过验收；本项目当前状态仍以[验收摘要](docs/TOTAL-ACCEPTANCE.zh-CN.md)和[已知问题](docs/KNOWN-ISSUES.zh-CN.md)为准。
+
 ## 19 个统一工具
 
 | 工具 | 作用 | 使用要点 |
@@ -159,6 +180,7 @@ MCP 使用 stdio。GUI 和 Word 功能的解释器可分别通过 `--python`、`
 | DSH 0.2.2-rc.5 宿主服务 | 隔离检查 PASS | rc.5 宿主实测注册 19 个工具和 3 个技能。当前桌面 profile 的加载状态需用 `ensp_status` 核对 |
 | 拓扑绘图 | 样本已复核 | 21 台设备、29 条链路的估算冲突从 172 处降至 0 处，副本回读语义哈希一致。已在 eNSP 打开副本并复核当次视口截图 |
 | 三台 USG 配置持久化 | PASS | 真实 VRP 控制台、版本及配置回读；设备保存、工程关闭并同路径重开后，选定关键项 39/39/23 全部匹配 |
+| 72h 诊断采集 | **未完成 / 非验收** | 2026-11-22 主运行于 13h30m 后因 FW-01 console 连接超时触发保护性中断；覆盖率 18.75%，slot 806 有一条与人工 console 操作时间重合的无效样本。加固后 3 分钟 smoke 完成；30 分钟短跑约 236 秒时由用户要求停止。正式 72h 未启动。详见 [`项目基底`](docs/PROJECT-FOUNDATION.zh-CN.md) |
 | 桌面安装与运行会话同步 | 历史核验 | 2026-11-14 的安装路径核验对应当时构建，不等于当前 1.1.6 安装部署；见 [部署核验](docs/releases/1.1.3.zh-CN.md#后续部署核验) |
 | 园区业务总验收 | **FAIL** | 冷 ARP、端到端吞吐及指定固件 TCP 隔离仍有失败 |
 
@@ -213,11 +235,13 @@ npm run check:dsh -- --app "C:/path/to/DeepSeek Harness.exe"
 
 | 文档 | 内容 |
 | --- | --- |
+| [配套实战案例集](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases) | 独立案例仓库：园区网实战、OSPF 场景蓝图、配置清单及验收计划；使用顺序见[实战案例与关联仓库](#实战案例与关联仓库) |
 | [1.1.6 更新说明](docs/releases/1.1.6.zh-CN.md) / [更新日志](CHANGELOG.md) | 当前候选、参数继承、日志脱敏与绘图避让能力及其验证边界 |
 | [部署手册](docs/DEPLOYMENT.zh-CN.md) | DSH/MCP/CLI 接入、依赖与排错 |
 | [场景实验准备](docs/SCENARIO-LABS.zh-CN.md) | 50 场景、47 蓝图生成、地址配置与当前限制 |
 | [统一验收](docs/ACCEPTANCE-RUNNER.zh-CN.md) / [变更管理](docs/CHANGE-MANAGEMENT.zh-CN.md) | 计划、断言、日志和恢复 |
 | [验收摘要](docs/TOTAL-ACCEPTANCE.zh-CN.md) / [已知问题](docs/KNOWN-ISSUES.zh-CN.md) | 成功范围、失败项和未测项 |
+| [项目基底](docs/PROJECT-FOUNDATION.zh-CN.md) | 项目定位、运行架构、已验证基线、数据语义、操作流程与成熟度路线 |
 | [可靠性修复](docs/RELIABILITY-HARDENING.zh-CN.md) / [模块实现记录](docs/REMAINING-MODULES.zh-CN.md) | 实现与验证过程 |
 | [项目对比](docs/GRBJ-COMPARISON.zh-CN.md) / [源码分析](docs/ANALYSIS.zh-CN.md) | 来源分析和能力补齐 |
 | [GitHub 发布指南](docs/GITHUB-RELEASE.zh-CN.md) | 提交检查、推送和分发边界 |
