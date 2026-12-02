@@ -14,9 +14,7 @@ description: 用 dsh-ensp 插件操作华为 eNSP：后台批量 GUI 驱动、te
 1. `ensp_status`：看有没有已打开的 eNSP、本机装了几个版本、桥是否可用（`bridge.elevated` 必须是 true）。
    - 有正在运行的实例 → 直接接管，别重开。
    - 没运行 → 问用户是否要用某个版本（多个版本必须问）。
-2. **命令先查表**：`reference/commands.md` 是插件内置的 VRP 命令速查（含 NAT/安全策略/ARP/VLAN/路由/验证命令
-   和「报错 → 处理」对照）。表里有的直接下发，**不要联网搜**；只有设备真的回了
-   `Error: ...` / `Unrecognized command` / `Wrong parameter` 才去搜，搜到实测通过后补回表里。
+2. **配置前查内置知识库**。向 `ensp_ref` 传 `{"action":"commands","query":"OSPF 单区域","model":"AR2220","firmware":"V200R003C00"}`。按主题逐项查询，型号和完整固件版本可从 `display version` 取得。按起始视图填入拓扑参数，先用 `ensp_cli dry_run:true` 预览。条目缺失、固件未核实或设备报错时，查看对应视图的交互式 `?` 和只读回显。仍无法确认时说明缺少哪项命令依据。`reference/commands.md` 可供人工查阅历史案例和报错处理。
 3. 需要真实点击（启动设备、拖设备）时先提醒用户"将短暂接管鼠标，结束后还原"。Windows 锁屏或安全桌面会阻断输入；不得绕过，先完成独立工作，等待桌面恢复。
 4. 要截图时先问用户：**是否关闭显示调试信息**（`undo debugging all`、`undo terminal monitor`），否则回显里会混入调试日志。
 5. 需要改名时问用户：按重要程度编号（SW1/SW2、AR1/AR2、FW1）；用户给了规则以用户为准。
@@ -42,7 +40,7 @@ description: 用 dsh-ensp 插件操作华为 eNSP：后台批量 GUI 驱动、te
 
 交付时随手加一节「参考文档与实现不一致的地方」，把上面两类都列出来——这比默默绕过有价值。
 
-**读文档的方式**：先用 `ensp_ref` 把题目/课件转成 `.txt`（同一份文件自动缓存），之后用检索工具查关键词；反复读取二进制 Office 文件既慢又容易被压缩截断。
+使用 `ensp_ref` 的 `path` 参数把题目或课件转为带缓存的 `.txt`，再检索文本中的关键词。
 
 ## 0.5 效率铁律（比任何技巧都重要）
 
@@ -71,6 +69,7 @@ description: 用 dsh-ensp 插件操作华为 eNSP：后台批量 GUI 驱动、te
 
 | 需求 | 用什么 | 说明 |
 | --- | --- | --- |
+| 查设备配置指令 | `ensp_ref action=commands` | 离线返回起始视图、命令模板、只读核验和适用范围 |
 | 读题目 docx / 课件 pptx | `ensp_ref` | 一次转成 .txt，之后用检索工具查，不要反复解析 Office |
 | 看拓扑结构/设备名/端口/IP | `ensp_topo action=list` | 纯文件解析，零延迟 |
 | 改设备名、改 PC IP、分配端口 | `ensp_topo action=rename/set-ip/set-ports` | 生成新 .topo，不动 GUI |

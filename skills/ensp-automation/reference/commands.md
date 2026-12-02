@@ -1,8 +1,6 @@
 # eNSP / VRP 命令速查（插件内置）
 
-> 用法：**先查这张表**。表里有的命令直接下发，不要联网搜。
-> 只有设备真的回了 `Error: ...` / `Unrecognized command` / `Wrong parameter`，才去搜，
-> 搜到并实测通过后，把命令补进这张表（注明机型）。
+> 配置前优先用 `ensp_ref action=commands` 按机型和固件查询内置知识库。本页收录历史速查和案例，示例参数应按实际拓扑替换。遇到命令缺失或报错，查看设备对应视图的交互式 `?` 和只读回显。
 >
 > 机型缩写：`S` = S3700/S5700 交换机，`AR` = AR2220，`USG` = USG6000V 防火墙。
 > ✅ 与 📘 是历史资料标记，不代表当前部署环境已验证；请按设备固件核对。
@@ -65,7 +63,7 @@ firewall zone dmz
 display zone                             # 验证区域成员
 display ip interface brief               # 验证接口 ✅
 ```
-默认账号 `admin` / `Admin@123`；首次登录可能被要求改密（`new_password` 参数）。✅
+首次登录可能要求改密，可按实验凭据提供 `new_password`。
 
 ## 4. 安全策略 — USG
 
@@ -166,15 +164,6 @@ display firewall server-map              # 目的 NAT 表项 📘
 display current-configuration | include nat     # 兜底：直接看配置 ✅
 ```
 
-## 口令（别猜）
-
-| 设备 | 常见口令 | 说明 |
-| --- | --- | --- |
-| USG6000V | `admin` / `Admin@123` | 出厂值；首次登录可能强制改密 |
-| 改过密的 USG | `admin` / `Huawei@123` | 只在这类机器上验过 |
-
-规则：**只用题目/用户给的口令**。不确定就一次传候选列表 `ensp_cli {"passwords":["Admin@123","Huawei@123"], …}`，工具按顺序重试并回报哪个通了；不要试 `Admin@1234` 这类自造变体。
-
 ## 8.5 双机热备（HRP + VRRP）— USG
 
 两台防火墙用一条直连做心跳（本例 GE1/0/3），**两台都要配**：
@@ -226,12 +215,13 @@ interface GigabitEthernet1/0/2
 | `Error: The address already exists.` | 拓扑预配了该地址 | 先 `display ip interface brief`，已配就跳过 |
 | `Error: The route already exists.` | 路由已存在 | 同上，先 `display ip routing-table` |
 | `Error: Too many parameters found at '^' position.` | 参数多了（常见 `include` 后面带引号） | `display current-configuration \| include nat`（不要引号） |
-| `console authentication failed for user "admin"` | 口令不对 | 试 `Admin@123`，再试改密后的口令 |
+| `console authentication failed` | 认证失败 | 核对分配给该设备的实验凭据 |
 | `The password needs to be changed. Change now? [Y/N]:` | 出厂口令强制改密 | `ensp_cli` 传 `new_password` |
 | `Please input the file name ( *.cfg, *.zip ) [vrpcfg.zip]:` | S5700 保存时问文件名 | 直接回车（插件已内置） |
 | `Info: The configuration takes effect after being saved` 之类提示 | 正常 | 继续 |
 
 ## 10. 命令拿不准时的顺序
 
-1. 查本表 → 2. `ensp_cli` 试一条 `display ?` / `命令 ?` 看设备自己的帮助 →
-3. 还不行才联网搜（优先华为官方文档/配置指南）→ 4. 实测通过后补进本表。
+1. 调用 `ensp_ref action=commands`，传入明确的主题、设备型号及完整固件版本。
+2. 在实际设备的对应视图使用交互式 `?` 核对命令，并结合当前配置与接口回显确认前提。
+3. 根据实验拓扑填入参数并预览。语法仍无法确认时记录缺失信息，待取得匹配的设备回显后再补全。

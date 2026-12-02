@@ -58,7 +58,7 @@ async function verify(modules) {
       for (const skill of skills) assert.ok((await ctx.skills.get(skill.name, { cwd })).content)
       const prompt = await ctx.systemPrompt.assemble()
       assert.equal(prompt.tools.length, 19)
-      assert.ok(prompt.sections.some(s => s.name === 'ensp:automation'))
+      assert.match(prompt.sections.find(section => section.name === 'ensp:automation').text, /ensp_ref.*action:"commands"/u)
       const call = async (name, parameters, signal = new AbortController().signal) => (await ctx.tools.execute({
         calls: [{ type: 'tool_call', id: 'host-check', name, arguments: JSON.stringify(parameters) }],
         signal,
@@ -68,6 +68,10 @@ async function verify(modules) {
       assert.equal(scenarios.isError, false)
       assert.equal(JSON.parse(scenarios.value.data).total, 50)
       assert.deepEqual(JSON.parse(scenarios.content[0].text), scenarios.value)
+      const reference = await call('ensp_ref', { action: 'commands', query: 'OSPF 单区域', model: 'AR2220', firmware: 'V200R003C00' })
+      assert.equal(reference.isError, false, JSON.stringify(reference))
+      assert.equal(reference.value.matches[0].id, 'ospf-single')
+      assert.deepEqual(JSON.parse(reference.content[0].text), reference.value)
       const built = await call('ensp_build', { output_path: 'host.topo', devices: [{ name: 'R1', model: 'AR2220' }] })
       assert.equal(built.isError, false)
       assert.equal(built.value.ok, true)
@@ -149,7 +153,7 @@ async function verify(modules) {
       assert.ok(!(await ctx.systemPrompt.assemble()).sections.some(s => s.name === 'ensp:automation'))
       return {
         ok: true, version: manifest.version, pluginRoot, runtime, compatibility,
-        checks: ['host compatibility without exemptions', 'verified prerelease compatibility boundaries', 'old manifests rejected', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native executor scenario/build/topology calls', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native executor cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
+        checks: ['host compatibility without exemptions', 'verified prerelease compatibility boundaries', 'old manifests rejected', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native executor scenario/build/topology calls', 'native executor offline VRP lookup', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native executor cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
         evidence_export_verified: { exact_operation_id: true, exact_call_id: true, failure_body_preserved: true, operation_id_in_outer_error: true },
         limits: ['Isolated host services; does not open or modify a user profile.', 'Does not call a model, open eNSP, or certify device business.'],
       }

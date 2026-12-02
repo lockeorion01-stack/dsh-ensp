@@ -1,0 +1,6 @@
+{
+  "action": "commands",
+  "query": "OSPF 单区域",
+  "model": "AR2220",
+  "firmware": "V200R003C00"
+}

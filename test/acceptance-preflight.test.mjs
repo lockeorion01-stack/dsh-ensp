@@ -14,3 +14,12 @@ test('preflight permits self-recovery reference only in cleanup and validates ex
  assert.doesNotThrow(()=>preflightAcceptance({steps:[{name:'inventory',tool:'ensp_cli',args:{list_changes:'changes'}}]},tools))
  assert.throws(()=>validateToolArguments({port:'2000'},tools.find(t=>t.name==='ensp_inspect').inputSchema),/integer/u)
 })
+
+test('preflight rejects incomplete reference requests with a mode-dependent argument', () => {
+  const check = args => preflightAcceptance({ steps: [{ name: 'lookup', tool: 'ensp_ref', args }] }, tools)
+  assert.throws(() => check({}), /reference file must be/u)
+  assert.throws(() => check({ action: 'commands' }), /non-empty query/u)
+  assert.throws(() => check({ action: 'commands', query: 'OSPF', path: 'ref.md' }), /document conversion parameters/u)
+  assert.doesNotThrow(() => check({ path: 'ref.md' }))
+  assert.doesNotThrow(() => check({ action: 'commands', query: 'OSPF' }))
+})

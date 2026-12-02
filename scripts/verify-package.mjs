@@ -19,7 +19,7 @@ function run(command,args,cwd){
   return r.stdout
 }
 
-async function verifyMcpStdio(pkg, workspace) {
+async function verifyMcpStdio(pkg, workspace, cliRef) {
   const child = spawn(process.execPath, [join(pkg, 'bin/dsh-ensp-mcp.mjs'), '--workspace', workspace], {
     stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true,
   })
@@ -51,6 +51,11 @@ async function verifyMcpStdio(pkg, workspace) {
     assert.equal(topology.isError, false)
     assert.deepEqual(JSON.parse(topology.content[0].text), topology.structuredContent)
     assert.equal(topology.structuredContent.devices.length, 2)
+    const refArgs = JSON.parse(await readFile(join(pkg, 'examples/ref-ospf-commands.json'), 'utf8'))
+    const reference = await call('tools/call', { name: 'ensp_ref', arguments: refArgs })
+    assert.equal(reference.isError, false)
+    assert.deepEqual(reference.structuredContent.matches, cliRef.matches)
+    assert.match(init.instructions, /ensp_ref.*action=commands/u)
     child.stdin.end()
     assert.equal((await exited)[0], 0)
   } finally {
@@ -105,6 +110,10 @@ try{
   await writeFile(join(pkg,'package-lock.json'),await readFile(resolve(root,'package-lock.json')))
   run(npm,['ci','--ignore-scripts','--no-audit',...(offline?['--offline']:[])],pkg)
   const tools=JSON.parse(run(process.execPath,[join(pkg,'bin/ensp-fusion.mjs'),'tools'],temp));assert.equal(tools.length,19)
+  const cliRef = JSON.parse(run(process.execPath, [join(pkg, 'bin/ensp-fusion.mjs'), 'call', 'ensp_ref',
+    join(pkg, 'examples/ref-ospf-commands.json')], temp))
+  assert.equal(cliRef.status, 'matched')
+  assert.deepEqual(cliRef.matches.map(item => item.id), ['ospf-single'])
   const scenarioPreview=JSON.parse(run(process.execPath,[join(pkg,'bin/ensp-fusion.mjs'),'call','ensp_cli',join(scenarioDir,'cli-plan.json'),scenarioDir],temp))
   assert.equal(scenarioPreview.ok,true)
   await mkdir(join(temp,'lab'))
@@ -124,6 +133,6 @@ try{
   assert.equal(JSON.parse(run(process.execPath,[join(pkg,'bin/ensp-fusion-accept.mjs'),'assess',evidenceFile],temp)).status,'PASS')
   const packagedRecovery=JSON.parse(run(process.execPath,['--input-type=module','-e',`import {recoverAcceptance} from ${JSON.stringify(new URL('lib/acceptance-recovery.js',pathToFileURL(pkg+'/')).href)};console.log(JSON.stringify({available:typeof recoverAcceptance==='function'}))`],temp))
   assert.equal(packagedRecovery.available,true)
-  await verifyMcpStdio(pkg, join(temp, 'lab'))
-  console.log(JSON.stringify({ok:true,offline,files:metadata.files.length,hashVerifiedFiles:metadata.files.length,entrypoints:entrypoints.length,packedBytes:metadata.size,unpackedBytes:metadata.unpackedSize,toolCount:tools.length,checks:['licenses and release documentation','unpacked file sizes and source SHA256','all exports, CLI and bundle entrypoints present and nonempty','locked clean install','CLI external cwd','topology generation','packaged acceptance runner','packaged business evidence assessment','packaged interrupted recovery module','native Client Ethernet and DNS','doctor help','MCP stdio handshake, tool discovery and structured topology result']},null,2))
+  await verifyMcpStdio(pkg, join(temp, 'lab'), cliRef)
+  console.log(JSON.stringify({ok:true,offline,files:metadata.files.length,hashVerifiedFiles:metadata.files.length,entrypoints:entrypoints.length,packedBytes:metadata.size,unpackedBytes:metadata.unpackedSize,toolCount:tools.length,checks:['licenses and release documentation','unpacked file sizes and source SHA256','all exports, CLI and bundle entrypoints present and nonempty','locked clean install','CLI external cwd','topology generation','packaged acceptance runner','packaged business evidence assessment','packaged interrupted recovery module','native Client Ethernet and DNS','doctor help','MCP stdio handshake, tool discovery and structured topology result','packaged offline VRP lookup through CLI and MCP']},null,2))
 }finally{await rm(temp,{recursive:true,force:true})}

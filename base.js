@@ -25,6 +25,7 @@ import { instrumentTool } from './lib/operation-context.js'
 import { hydrateInputs } from './lib/credential-input.js'
 import { normalizeGuiSteps, GUI_STEP_SCHEMA } from './lib/gui-contract.js'
 import { validateLabPlan, runLabTest, renderLabReports } from './lib/lab-test.js'
+import { lookupVrpCommands, prepareReferenceRequest } from './lib/vrp-command-lookup.js'
 import {
   describeDevices, parseTopo, readTopo, renameDevice, renumberComPorts,
   setComPort, setDeviceIpv4, suggestNames, writeTopo, validateTopoConsolePorts, validateNativeEndpointSettings,
@@ -84,7 +85,7 @@ ENSPLB 增强：ensp_cli 批次整体预校验后顺序执行，失败默认跳�
 - 用户提供实训文档时，交付两份文档：一份截图下配一句话说明；一份只在对应题目下贴截图、不写任何说明文字（纯截图版用 \`ensp_doc\` 的 \`template_path\` 以原题目文档为底，**第一个 section 必须是实际拓扑图，插在题目参考拓扑图正下方**，同样不加文字）。
 - 设备需要改名时先问用户；要改名则按重要程度编号（SW1/SW2、AR1/AR2、FW1）；用户给了命名规则就以用户为准。
 - 优先接管已经打开的 eNSP；没有已打开的实例再找本机可用的 eNSP（任意版本）；发现多个版本时问用户用哪一个——不要自己挑。
-- 命令不确定就上网搜或先用 \`ensp_cli\` 试一条，再进配置；不要编造命令。
+- 编写设备配置前用 \`ensp_ref\` 的 \`action:"commands"\` 按主题查内置知识库。型号和完整固件版本可从 \`display version\` 取得。按起始视图替换参数并预览。条目缺失、机型不符、固件未核实或语法报错时，先查设备对应视图的交互式 \`?\` 和只读回显。仍无法确认时说明缺少哪项命令依据。
 - **参考文档（题目 docx / 课件 pptx）只当线索**：小错（命令语法、视图、显示命令名）用设备接受的写法继续做，并在交付里注明；大错（拓扑或地址规划矛盾、关键步骤缺失、策略方向相反）停下来告诉用户，不要臆造方案。
 - 防火墙（USG6000V）可能起不来或控制台无回显；遇到就告知用户并继续其余部分，不要卡住。
 - 将要接管鼠标（真实点击/拖拽）前必须提醒用户，并说明会还原鼠标位置。
@@ -1435,10 +1436,14 @@ function createTools(config, bridgeRoot) {
 
   tools.push(defineTool({
     name: 'ensp_ref',
-    description: 'Convert a reference document (.docx / .pptx / .txt) into plain text in one call. Read that .txt afterwards instead of parsing the Office file again and again — long binary reads get compressed in transit and cost a round trip each time.',
+    description: 'Look up bundled eNSP / VRP command templates offline before planning device configuration. Use action=commands with query and optionally model and firmware. For document-to-text conversion, provide path.',
     parameters: {
-      path: { type: 'string', required: true, description: 'Reference file inside the workspace: .docx / .pptx / .txt / .md.' },
-      out: { type: 'string', description: 'Where to write the text; defaults to 工作区/笔记/<file name>.txt.' },
+      action: { type: 'string', enum: ['commands', 'document'], description: 'commands queries the offline VRP catalog. document is the default for converting path to text.' },
+      query: { type: 'string', description: 'For commands: feature, command prefix or topic ID, such as OSPF 单区域 or port trunk allow-pass vlan.' },
+      model: { type: 'string', description: 'For commands: actual eNSP device model, such as AR2220, S5700, S3700, or USG6000V.' },
+      firmware: { type: 'string', description: 'For commands with model: complete software version from display version, such as V200R003C00.' },
+      path: { type: 'string', description: 'Required for document: reference file inside the workspace (.docx / .pptx / .txt / .md).' },
+      out: { type: 'string', description: 'For document: output path, defaulting to a .txt beside the source.' },
       preview_chars: { type: 'integer', description: 'How many characters of the dump to return inline; defaults to 1200.' },
       allow_overwrite: { type: 'boolean', description: 'Re-dump even if the .txt already exists and is newer; defaults to false (cache hit).' },
     },
@@ -1447,20 +1452,28 @@ function createTools(config, bridgeRoot) {
         type: 'object',
         additionalProperties: false,
         properties: {
-          out: { type: 'string', required: true },
+          out: { type: 'string' },
           kind: { type: 'string' },
           chars: { type: 'integer' },
           lines: { type: 'integer' },
           cached: { type: 'boolean' },
           preview: { type: 'string' },
+          action: { type: 'string', const: 'commands' },
+          status: { type: 'string', enum: ['matched', 'not_found', 'model_mismatch', 'firmware_mismatch'] },
+          catalog_version: { type: 'integer' },
+          model: { type: 'string' },
+          firmware: { type: 'string' },
+          firmware_status: { type: 'string', enum: ['model_required', 'version_required', 'recognized', 'unverified'] },
+          matches: { type: 'array', items: { type: 'object', additionalProperties: true } },
           notes: { type: 'array', items: { type: 'string' }, required: true },
         },
       },
       render: (_args, value) => renderJson(value),
     },
     async execute(args, exec) {
-      const bridge = bridgeRoot.forOperation(exec.operation)
       checkControl(executionOptions(exec))
+      const request = prepareReferenceRequest(args)
+      if (request.action === 'commands') return lookupVrpCommands(request)
       const notes = []
       const source = await resolveWorkspacePath(args.path, exec, config, { mustExist: true, kind: 'reference file' })
       const base = basename(source).replace(/\.[^.]+$/u, '')

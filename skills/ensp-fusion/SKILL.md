@@ -22,7 +22,8 @@ description: Fusion-specific topology construction, scenarios and convergence wo
 
 正式配置用 `ensp_cli dry_run:true` 先预览，再提供 `change_dir` 启用前后快照和逐命令持久化记录；`recovery_commands` 必须根据原有配置编写。`list_changes` 检索历史及中断记录，`recover_from` 执行记录内显式恢复计划，默认不保存。恢复前核对设备和命令，不猜测反向命令、不自动回滚。控制台同端口有跨进程锁，`device_busy` 时先检查持有会话。详情见 docs/CHANGE-MANAGEMENT.zh-CN.md。
 
-配置前先用 `ensp_inspect` 确认真实版本、当前配置、接口和路由，检查 data 内 ok/results/skipped。回显可能包含敏感配置。
+配置前用 `ensp_inspect` 确认真实版本、当前配置、接口和路由，检查 data 内 ok/results/skipped。回显可能包含敏感配置。
+按主题调用 `ensp_ref` 的 `action:"commands"` 查询内置 VRP 知识库，传入实际机型及完整固件版本。根据 `view` 选择起始视图，按拓扑替换模板参数，用 `verify` 中的只读命令检查设备状态。只读运行结果和业务断言分别核实。遇到未收录或未核实的语法，在设备对应视图查看交互式 `?`，并核对只读回显。
 报错用 `ensp_diagnose` 分析，不自动重试或修改；UNKNOWN 不能视为健康。
 
 1.1.0 新增 `ensp_services`：plan_path计划必须显式声明vantage:host，支持HTTP状态/内容、指定DNS服务器解析、匿名FTP下载哈希和TCP连接；report_prefix产生新报告，不覆盖旧证据。rounds重复采样保留中断/恢复；宿主机探测不能作为eNSP PC业务或精确倒换RTO证据，不自动触发故障。

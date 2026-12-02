@@ -26,12 +26,12 @@
 | --- | --- |
 | 准备环境 | 发现 eNSP 实例，检查解释器、桥接与控制台端口 |
 | 构建实验 | 读取、修改或新建拓扑，搜索实验指导，生成配置计划和 Mermaid 源码 |
-| 配置设备 | Telnet 登录、只读探查、配置预览与下发、回显断言、保存确认 |
+| 配置设备 | 离线查询 VRP 指令、Telnet 登录、只读探查、配置预览与下发、回显断言、保存确认 |
 | 检查网络 | OSPF 邻居与路由等待、LLDP 双向链路比对、HTTP/DNS/FTP/TCP 探测 |
 | 执行验收 | 按计划执行、保留失败与未执行项、登记清理动作、检查中断状态 |
 | 交付证据 | 截图、Markdown/CSV/JSON 验收结果、带图文的 Word 报告 |
 
-典型顺序：**创建或读取拓扑 → 探查设备 → 预览并下发配置 → 等待收敛 → 执行业务断言 → 保存证据**。
+典型顺序为 **创建或读取拓扑 → 探查设备 → 查询本地指令 → 预览并下发配置 → 等待收敛 → 执行业务断言 → 保存证据**。
 
 ## 环境与兼容性
 
@@ -124,6 +124,22 @@ MCP 使用 stdio。`--python` 可指定 GUI 桥和 GB18030 拓扑写入的解释
 
 这些命令映射到源码 `bin/` 中的对应入口；直接从源码运行时使用 `node bin/<入口文件>`。各入口支持 `--help`。
 
+## 离线查询 eNSP 指令
+
+插件随包提供本地 VRP 知识库。DSH、MCP 和 CLI 均可通过 `ensp_ref` 按中文功能名、英文协议名或命令前缀查询。首批资料覆盖 S5700、S3700、AR2220 和 USG6000V 的常用主题，包括 VLAN、接口与路由、OSPF、DHCP、MSTP、VRRP、LLDP 及 USG 区域、策略和 NAT。
+
+```json
+{"action":"commands","query":"OSPF 单区域","model":"AR2220","firmware":"V200R003C00"}
+```
+
+CLI 可在源码目录运行 `node bin/ensp-fusion.mjs call ensp_ref examples/ref-ospf-commands.json`。查询仅读取随包分发的知识库，无需联网、Python 或运行中的 eNSP。
+
+- `matches` 提供机型、起始视图、命令模板、只读核验命令和资料来源。按实验拓扑替换尖括号占位符，配置前使用 `ensp_cli dry_run:true` 预览。
+- `evidence:historical` 表示对应机型和完整固件上的历史命令记录。`evidence:reference` 表示需要结合设备帮助和只读回显核对的语法参考。
+- `not_found`、`model_mismatch` 和 `firmware_mismatch` 表示没有能用于本次查询的条目。`firmware_status` 表示固件识别情况，可由 `display version` 补充实际固件。配置完成后按实验计划验证协议状态和业务流量。
+
+提供 `path` 时，`ensp_ref` 仍可将题目、课件或文本转换成带缓存的纯文本。
+
 ## 实战案例与关联仓库
 
 本仓库维护插件源码、DSH/MCP/CLI 入口、工具实现、安装部署和版本说明。配套案例提供实战过程、工具调用示例和可供修改的 JSON 计划，可将案例文件放在独立工作区运行。 [dsh-ensp-fusion-cases](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases)
@@ -161,7 +177,7 @@ MCP 使用 stdio。`--python` 可指定 GUI 桥和 GB18030 拓扑写入的解释
 | `ensp_gui` | 批量窗口操作、启动/停止与设备就绪检测 | 需要可交互桌面和正确权限 |
 | `ensp_shot` | 截取主窗口、设备窗口或屏幕 | 截图作为证据，业务另行断言 |
 | `ensp_capture` | 批量开窗、只读回显与截图取证 | 按只读命令计划执行 |
-| `ensp_ref` | 提取参考文档信息 | 使用前核对来源和适用条件 |
+| `ensp_ref` | 离线查询 VRP 指令、提取参考文档文本 | 用 `action:commands` 查指令，用 `path` 转纯文本 |
 | `ensp_doc` | 生成带图文或基于模板的 Word 报告 | 需要 Python 文档依赖 |
 | `ensp_project` | 核对工程配置内容、创建检查点和对比磁盘资产 | 检查点不含 VM 磁盘；不证明重开加载 |
 | `ensp_console_diagnose` | 单次控制台探测、按 UUID 关联串口与同步日志 | 只读诊断，不自动重启、不把 `#` 当 VRP |
