@@ -113,6 +113,9 @@ test('checkpoint verifies content, refuses overwrite and reports missing or chan
   const outside = join(root, 'outside'); await mkdir(outside)
   await symlink(outside, join(project, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
   await assert.rejects(checkpointProject(path, join(project, 'escape', 'backup')), /outside/u)
+  const alias = join(root, 'project-alias')
+  await symlink(project, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  await assert.rejects(checkpointProject(join(alias, '园区.topo'), join(alias, 'escape', 'backup')), /outside/u)
 })
 
 test('AC version-header ZIP configuration is inspected without a sysname and AP absence remains unverified', async t => {

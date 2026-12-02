@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, mkdir, access } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, mkdir, access, realpath, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -163,7 +163,11 @@ test('generated lab plans preview through the real registry and never overwrite 
 })
 
 test('MCP/DSH shared handlers expose rich scenarios and exclusive scenario topology generation', async t => {
-  const dir = await workspace(t), registry = createRegistry({ workspace: dir })
+  const root = await workspace(t)
+  const target = join(root, 'lab'), dir = join(root, 'workspace-alias')
+  await mkdir(target)
+  await symlink(target, dir, process.platform === 'win32' ? 'junction' : 'dir')
+  const registry = createRegistry({ workspace: dir })
   const call = (name, args) => registry.tools.find(tool => tool.name === name).handler(args, registry.exec)
   const scenarios = JSON.parse((await call('ensp_scenarios', {})).data)
   assert.equal(scenarios.total, 50)
@@ -171,9 +175,10 @@ test('MCP/DSH shared handlers expose rich scenarios and exclusive scenario topol
   const details = JSON.parse((await call('ensp_scenarios', { id: 'ospf-single' })).data)
   assert.equal(details.devices.length, 3)
   assert.equal(details.addressing.length, 9)
-  const built = await call('ensp_build', { scenario_id: 'ospf-single', output_path: 'lab.topo', first_com_port: 2200 })
+  const built = await call('ensp_build', { scenario_id: 'ospf-single', output_path: join(dir, 'lab.topo'), first_com_port: 2200 })
   assert.equal(built.ok, true, built.error)
   const value = JSON.parse(built.data)
+  assert.equal(value.cli_plan.topology_path, await realpath(join(dir, 'lab.topo')))
   assert.equal(value.cli_plan.dry_run, true)
   assert.equal(value.scenario.scope, 'addressing-only')
   assert.equal(value.summary.consoles.R1, 2200)

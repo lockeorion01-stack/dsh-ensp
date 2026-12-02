@@ -140,10 +140,10 @@ async function resolveWorkspacePath(rawPath, exec, config, { mustExist = false, 
   const workspace = sessionWorkspace(exec)
   const target = resolve(isAbsolute(rawPath) ? rawPath : join(workspace, rawPath))
   if (!config.restrictToWorkspace) return target
-  if (!isWithin(workspace, target)) {
+  const workspaceReal = await realpath(workspace)
+  if (!isWithin(workspace, target) && !isWithin(workspaceReal, target)) {
     throw new Error(`${kind} must stay inside the dsh session workspace: ${workspace}`)
   }
-  const workspaceReal = await realpath(workspace)
   if (mustExist) {
     const targetReal = await realpath(target).catch((error) => {
       if (error?.code === 'ENOENT') throw new Error(`${kind} does not exist: ${target}`)
