@@ -3,6 +3,7 @@
   "version": "1.1.6",
   "type": "module",
   "description": "Huawei eNSP automation for DSH, MCP and CLI: topology, device configuration, convergence checks, project checkpoints and redacted evidence reports",
+  "icon": "./icon.svg",
   "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",

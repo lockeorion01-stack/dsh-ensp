@@ -92,6 +92,9 @@ try{
     assert.ok(packedPaths.has(rel),`declared entrypoint is not packed: ${path}`)
     assert.ok((await lstat(target)).isFile()&&(await readFile(target)).length>0,`declared entrypoint is empty or missing: ${path}`)
   }
+  const bundleIcon = packedPath(manifest.icon)
+  assert.ok(packedPaths.has(bundleIcon.rel) && (await lstat(bundleIcon.target)).size > 0,
+    'Declared DSH bundle icon is missing or empty')
   // Offline scenario generation must work before installing the SDK dependencies.
   const scenarioDir=join(temp,'offline-scenario')
   run(process.execPath,[join(pkg,'bin/dsh-ensp-lab.mjs'),'scenario','--id','ospf-single','--out',scenarioDir],temp)
