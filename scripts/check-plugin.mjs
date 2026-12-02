@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 import { apply, Config, inject } from '../index.js'
 import { createRegistry } from '../mcp/server.js'
 import { resolveRuntime, runProcess } from '../lib/bridge-client.js'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
+const loadJson = createRequire(import.meta.url)
 const checks = []
 async function check(name, action) {
   try { checks.push({name,status:'PASS',details:await action()}) }
@@ -21,8 +23,21 @@ await check('package entrypoints and lockfile', async () => {
   assert.deepEqual(lock.packages[''].peerDependencies,pkg.peerDependencies)
   for (const field of ['dependencies', 'devDependencies']) assert.deepEqual(lock.packages[''][field], pkg[field], `lockfile ${field}`)
   for (const path of [...Object.values(pkg.exports),...Object.values(pkg.bin),pkg.dsh.bundle.patch]) await access(join(root,path))
-  for (const key of Object.keys(pkg.exports)) await import(key==='.'?pkg.name:`${pkg.name}/${key.slice(2)}`)
+  for (const key of Object.keys(pkg.exports)) {
+    if (!key.endsWith('.json')) await import(key === '.' ? pkg.name : `${pkg.name}/${key.slice(2)}`)
+  }
   return {name:pkg.name,version:pkg.version,exports:Object.keys(pkg.exports),bins:Object.keys(pkg.bin)}
+})
+await check('DSH bundle display metadata', () => {
+  const manifest = loadJson(`${pkg.name}/package.json`)
+  assert.ok(manifest.description?.trim(), 'package manifest needs a fallback description')
+  const languages = ['en', 'zh']
+  for (const language of languages) {
+    const { meta } = loadJson(`${pkg.name}/locale/${language}.json`)
+    assert.ok(meta?.title?.trim(), `${language} locale needs a title`)
+    assert.ok(meta?.description?.trim(), `${language} locale needs a description`)
+  }
+  return { languages }
 })
 await check('DSH registration contract', async () => {
   const tools=[],skills=[],sections=[]

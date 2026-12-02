@@ -14,7 +14,10 @@
     "./result": "./lib/operation-result.js",
     "./build": "./upstream/lizi600jin/src/core/build.mjs",
     "./topology": "./upstream/lizi600jin/src/core/topology.mjs",
-    "./presets": "./upstream/lizi600jin/src/core/presets.mjs"
+    "./presets": "./upstream/lizi600jin/src/core/presets.mjs",
+    "./package.json": "./package.json",
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json"
   },
   "bin": {
     "ensp-fusion": "bin/ensp-fusion.mjs",
