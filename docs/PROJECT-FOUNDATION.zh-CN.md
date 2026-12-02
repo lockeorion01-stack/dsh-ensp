@@ -17,7 +17,7 @@
 
 | 项目 | 当前已观测值 | 备注 |
 |---|---|---|
-| 工作区 | F:/AgentProject_EXP/dsh-Network/dsh-ensp-test | 实验产物与脚本均位于该工作区 |
+| 工作区 | 独立实验工作区 dsh-ensp-test | 实验产物与脚本放在实验工作区，部署时使用各自的目录 |
 | eNSP | 1.2.0.500 | 主窗口可最小化；console 操作不依赖窗口前置 |
 | dsh-ensp-fusion | 1.1.6 | 以本次状态工具返回的构建信息为准 |
 | 拓扑 | lab/validation-20261121-201439/project-copy/h0engrui-expanded.topo | 本次诊断使用的拓扑副本 |

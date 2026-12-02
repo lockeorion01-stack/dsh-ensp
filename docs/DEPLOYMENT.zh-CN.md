@@ -23,7 +23,7 @@ $Python = 'C:/path/to/python.exe' # 替换为实际路径
 & $Python -c "import win32gui; from PIL import Image; import docx; print('OK')"
 ```
 
-仅使用离线拓扑时不需要GUI依赖。`requirements-windows.lock.txt` 固定本机 CPython3.13.12 的已验证依赖组合，可用同一解释器 `-m pip install -r requirements-windows.lock.txt` 安装；其他Python版本仍需单独验证。离线机器应提前准备匹配安装包和Node缓存。
+离线拓扑读写不需要 GUI 依赖。写 GB18030 拓扑使用 Python 标准库，可通过 `--python`、DSH 的 `pythonExecutable` 或 `ENSP_PYTHON` 指定解释器。`requirements-windows.lock.txt` 记录 Windows GUI 与文档工具的依赖版本，使用同一解释器执行 `-m pip install -r requirements-windows.lock.txt`。离线机器应提前准备匹配的安装包和 npm 缓存。
 
 执行只读环境检查：`node bin/ensp-fusion-doctor.mjs --python C:/path/to/python.exe`。可通过 `--ensp`、`--vbox` 指定本机程序路径。检查输出Node/Python/依赖版本、缺失项、锁定版本差异及VirtualBox版本；版本差异单列报告，不自动安装或修改环境。环境检查通过不代表已提权、镜像已注册、设备能启动或业务已通过。统一正式验收见 [ACCEPTANCE-RUNNER.zh-CN.md](ACCEPTANCE-RUNNER.zh-CN.md)。
 
@@ -46,7 +46,7 @@ npm 包尚未发布（GitHub 侧为预发布 Release）；部署请使用完整�
 
 ## 3. MCP接入
 
-将以下示例放入客户端实际使用的MCP配置位置，替换Python路径。不同客户端的外层配置结构可能不同。
+通用 stdio 示例见下方。Codex、Claude Code、Claude Desktop、Cursor 和 VS Code 的配置位置及完整示例见[客户端接入](MCP-CLIENTS.zh-CN.md)。
 
 ```json
 {
@@ -70,7 +70,7 @@ npm 包尚未发布（GitHub 侧为预发布 Release）；部署请使用完整�
 | 参数 | 默认与用途 |
 | --- | --- |
 | --workspace | ENSP_MCP_WORKSPACE环境变量，否则cwd；相对路径基准及工作区边界 |
-| --python | GUI桥解释器 |
+| --python | GUI 桥及 GB18030 拓扑写入解释器 |
 | --docs-python | 文档解释器，可以与GUI相同 |
 | --mode job | 默认，每批启动一个提权侧车 |
 | --mode serve | 复用常驻提权侧车，需维护生命周期 |

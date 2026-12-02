@@ -38,6 +38,22 @@ function callTopo(server, args = LIST_ARGS) {
   return call(server, 'tools/call', { name: 'ensp_topo', arguments: args })
 }
 
+test('current MCP clients get structured data with the same evidence as the text fallback', async () => {
+  const server = createServer()
+  assert.equal((await call(server, 'initialize', { protocolVersion: '2025-11-25' })).result.protocolVersion, '2025-11-25')
+  const tools = (await call(server, 'tools/list')).result.tools
+  assert.equal(tools.find(tool => tool.name === 'ensp_scenarios').annotations.readOnlyHint, true)
+  assert.equal(tools.find(tool => tool.name === 'ensp_cli').annotations, undefined)
+  for (const args of [LIST_ARGS, { ...LIST_ARGS, topology_path: 'missing.topo' }]) {
+    const { result } = await callTopo(server, args)
+    assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text))
+  }
+  await call(server, 'initialize', { protocolVersion: '2024-11-05' })
+  const legacy = (await callTopo(server)).result
+  assert.equal(legacy.structuredContent, undefined)
+  assert.equal(JSON.parse(legacy.content[0].text).devices.length, 3)
+})
+
 test('MCP exact log export retains failed content and rejects conflicting selectors without a file', async t => {
   const workspace = await mkdtemp(join(tmpdir(), 'ensp-mcp-export-'))
   t.after(() => rm(workspace, { recursive: true, force: true }))

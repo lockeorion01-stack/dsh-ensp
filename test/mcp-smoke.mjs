@@ -57,7 +57,7 @@ const unknownInit = await call({
   method: 'initialize',
   params: { protocolVersion: '1999-01-01', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } },
 })
-check('未知协议版本回落到默认值', unknownInit?.result?.protocolVersion === '2025-06-18', unknownInit?.result?.protocolVersion)
+check('未知协议版本回落到服务支持的最新版本', unknownInit?.result?.protocolVersion === '2025-11-25', unknownInit?.result?.protocolVersion)
 
 const list = await call({ jsonrpc: '2.0', id: 4, method: 'tools/list' })
 const tools = list?.result?.tools ?? []

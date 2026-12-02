@@ -176,12 +176,11 @@ function run(args, cwd, extra = []) {
 // commands or network connections are made by these acceptance-CLI tests.
 async function registryStub(dir, source) {
   const hook = join(dir, 'registry-hook.mjs')
-  await writeFile(hook, `import { registerHooks } from 'node:module';
-    registerHooks({ load(url, context, next) {
+  await writeFile(hook, `export async function load(url, context, next) {
       if (url.endsWith('/mcp/server.js')) return {format:'module', shortCircuit:true, source:${JSON.stringify(source)}};
       return next(url, context);
-    }});`)
-  return ['--import', pathToFileURL(hook).href]
+    }`)
+  return ['--experimental-loader', pathToFileURL(hook).href]
 }
 
 test('CLI offline paths never load registry; help, warnings, errors and overwrite are clear', async (t) => {

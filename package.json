@@ -4,6 +4,10 @@
   "type": "module",
   "description": "Huawei eNSP automation for DSH, MCP and CLI: topology, device configuration, convergence checks, project checkpoints and redacted evidence reports",
   "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lockeorion01-stack/dsh-ensp.git"
+  },
   "exports": {
     ".": "./index.js",
     "./mcp": "./mcp/server.js",
@@ -46,7 +50,7 @@
     "CONTRIBUTING.md"
   ],
   "scripts": {
-    "test": "node test/mcp-smoke.mjs && node --test test/*.test.mjs",
+    "test": "node scripts/run-tests.mjs",
     "test:fusion": "node --test test/fusion.test.mjs",
     "test:package": "node scripts/verify-package.mjs",
     "check:plugin": "node scripts/check-plugin.mjs",

@@ -7,8 +7,6 @@
 // stdout is the MCP channel, so console.log is redirected to stderr before the
 // server starts — a stray log line would corrupt the JSON-RPC stream.
 
-import { createMcpServer } from '../mcp/server.js'
-
 const HELP = `dsh-ensp-fusion MCP server
 
 Usage: ensp-fusion-mcp [options]
@@ -19,7 +17,7 @@ Options:
   --no-restrict       Allow tools to touch paths outside the workspace
   --mode <job|serve>  Bridge mode: job (default, one elevated process per batch)
                       or serve (one long-lived elevated sidecar, one UAC prompt)
-  --python <path>     Python used by the elevated GUI bridge
+  --python <path>     Python for the elevated GUI bridge and GB18030 encoding
   --docs-python <path> Python with python-docx used by document tools
   --version           Print the version and exit
   --help              Print this help and exit
@@ -74,16 +72,15 @@ async function main() {
     return
   }
 
-  const { SERVER_VERSION } = await import('../mcp/server.js')
+  // Redirect logs before importing the server, including dependency startup.
+  console.log = (...args) => console.error(...args)
+  console.info = (...args) => console.error(...args)
+
+  const { createMcpServer, SERVER_VERSION } = await import('../mcp/server.js')
   if (options.version) {
     process.stdout.write(`${SERVER_VERSION}\n`)
     return
   }
-
-  // Keep the JSON-RPC channel clean: everything that would have gone to stdout
-  // (ours, or any library's) is redirected to stderr.
-  console.log = (...args) => console.error(...args)
-  console.info = (...args) => console.error(...args)
 
   const server = createMcpServer(options)
   server.start()

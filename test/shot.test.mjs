@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRegistry } from '../mcp/server.js'
@@ -29,3 +29,29 @@ for (const state of ['visible', 'hidden', 'minimized', 'invalid']) {
     }
   })
 }
+
+test('capture prevalidates every read-only command before opening any console and reports failed batches', async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'ensp-shot-'))
+  t.after(() => rm(workspace, { recursive: true, force: true }))
+  await copyFile(new URL('./fixtures/minimal.topo', import.meta.url), join(workspace, 'lab.topo'))
+  const calls = []
+  const failure = 'console activation failed'
+  t.mock.method(Bridge.prototype, 'steps', async (steps, { stopOnError }) => {
+    calls.push(steps)
+    if (steps[0].op === 'ensp') return { ok: true, steps: [{ ok: true,
+      windows: [{ pid: 42 }], devices: [{ pid: 42, title: 'SW1', client_size: [640, 480] }],
+    }] }
+    assert.equal(stopOnError, true)
+    return { ok: false, steps: [{ op: 'activate', ok: false, error: failure }] }
+  })
+  const registry = createRegistry({ workspace })
+  const tool = registry.tools.find(tool => tool.name === 'ensp_capture')
+  const shot = { device: 'SW1', out: 'one.png', commands: ['display version'] }
+  const run = shots => tool.handler({ topology_path: 'lab.topo', shots }, registry.exec)
+  await assert.rejects(run([shot, { ...shot, out: 'two.png', commands: ['system-view'], force: true }]), /single read-only/u)
+  assert.equal(calls.length, 0)
+  const result = await run([shot])
+  assert.equal(result.shots[0].ok, false)
+  assert.equal(result.shots[0].error, failure)
+  assert.equal(result.shots[0].typed, 0)
+})

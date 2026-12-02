@@ -1,5 +1,4 @@
 import { createDeviceRunner, isReadOnlyCommand, matchExpect } from './lib/device-execution.js'
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -11,11 +10,13 @@ import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import Schema from '@deepseek-ai/schemastery'
 
-import { Bridge, runProcess, sleep } from './lib/bridge-client.js'
+import { Bridge, sleep } from './lib/bridge-client.js'
+import { runProcess } from './lib/python-runtime.js'
 import { VrpSession, probePort } from './lib/cli.js'
 import { executionOptions, checkControl, controlledDelay, remainingTime } from './lib/execution-control.js'
 import { topologyLayout } from './lib/topology-layout.js'
 import { prepareCliEntries } from './lib/cli-plan.js'
+import { isSafeProbeCommand } from './lib/command-effects.js'
 import { readRecoveryPlan, listChangeJournals } from './lib/change-journal.js'
 import { createRedactor, credentialValues, redactValue } from './lib/redaction.js'
 import { waitDevicesReady } from './lib/device-ready.js'
@@ -237,12 +238,19 @@ function labelOffset(devices, rects, scale = 1) {
   return best
 }
 
+async function completeBridgeSteps(bridge, steps) {
+  const result = await bridge.steps(steps, { stopOnError: true })
+  const failed = result.steps.find(step => step.ok !== true)
+  if (failed || result.ok === false || result.steps.length !== steps.length) {
+    throw new Error(failed?.error ?? result.error ?? 'GUI batch did not complete successfully')
+  }
+  return result.steps
+}
+
 async function deviceScreenPoint(bridge, config, devices, deviceName) {
   const device = devices.find((item) => item.name.toLowerCase() === deviceName.toLowerCase())
   if (!device) throw new Error(`device "${deviceName}" is not in the topology (have: ${devices.map((d) => d.name).join(', ')})`)
-  let result = await bridge.steps([{ op: 'ensp' }])
-  let payload = result.steps[0] ?? {}
-  if (payload.ok === false) throw new Error(payload.error ?? 'eNSP discovery failed')
+  let [payload] = await completeBridgeSteps(bridge, [{ op: 'ensp' }])
   let windows = payload.windows ?? []
   if (windows.length === 0) throw new Error('no eNSP window is open')
   let main = windows.find((item) => !item.minimized) ?? windows[0]
@@ -250,12 +258,12 @@ async function deviceScreenPoint(bridge, config, devices, deviceName) {
   if (main.minimized) {
     // A minimized window reports a 0×0 client at -32000, so every derived click
     // point would land off screen. Restore it first, then re-read the anchors.
-    result = await bridge.steps([
+    const result = await completeBridgeSteps(bridge, [
       { op: 'activate', hwnd: main.hwnd },
       { op: 'sleep', t: 0.5 },
       { op: 'ensp' },
     ])
-    payload = result.steps[2] ?? {}
+    payload = result[2]
     windows = payload.windows ?? []
     main = windows.find((item) => item.hwnd === main.hwnd) ?? windows[0]
     restored = true
@@ -293,9 +301,7 @@ async function visibleWindows(bridge, title) {
 }
 
 async function consoleWindows(bridge, title) {
-  const result = await bridge.steps([{ op: 'ensp' }])
-  const payload = result.steps[0] ?? {}
-  if (payload.ok === false) throw new Error(payload.error ?? 'eNSP discovery failed')
+  const [payload] = await completeBridgeSteps(bridge, [{ op: 'ensp' }])
   const mains = payload.windows ?? []
   if (mains.length > 1) throw new Error('multiple eNSP instances; close unrelated instances or use an explicit hwnd')
   return (payload.devices ?? []).filter(w => mains.some(main => main.pid === (w.ensp_pid ?? w.pid))
@@ -311,7 +317,7 @@ async function restoreMinimizedWindow(bridge, title) {
   const windows = await consoleWindows(bridge, title)
   const minimized = windows.find((item) => item.minimized)
   if (!minimized) return { hwnd: 0 }
-  await bridge.steps([{ op: 'activate', hwnd: minimized.hwnd }, { op: 'sleep', t: 0.45 }])
+  await completeBridgeSteps(bridge, [{ op: 'activate', hwnd: minimized.hwnd }, { op: 'sleep', t: 0.45 }])
   const after = await visibleWindows(bridge, title)
   return { hwnd: after[0]?.hwnd ?? 0, restored: after.length > 0 }
 }
@@ -331,19 +337,18 @@ async function ensureDeviceWindow(bridge, config, devices, title, { offset, sett
   if (!devices || devices.length === 0) {
     return { open: false, method: 'none', needsTopology: true }
   }
-  const normalized = await bridge.steps([{ op: 'normalize_canvas', ensp: true, toolbar: config.toolbarOneToOne }], { stopOnError: true })
-  if (normalized.steps.some(s => s.ok === false)) throw new Error(normalized.steps.find(s => s.ok === false).error)
+  await completeBridgeSteps(bridge, [{ op: 'normalize_canvas', ensp: true, toolbar: config.toolbarOneToOne }])
   const mapped = await deviceScreenPoint(bridge, config, devices, title)
   const [bx, by] = mapped.point
   const offsets = offset
     ? [offset]
     : [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8], [12, 12], [-12, -12]]
   for (const [ox, oy] of offsets) {
-    await bridge.steps([
+    await completeBridgeSteps(bridge, [
       { op: 'device_click', hwnd: mapped.main.hwnd, cx: mapped.device.cx + ox / (mapped.main.dpi_scale ?? 1),
         cy: mapped.device.cy + oy / (mapped.main.dpi_scale ?? 1), half_width: config.iconHalfSize[0], half_height: config.iconHalfSize[1] },
       { op: 'sleep', t: settle },
-    ], { stopOnError: true })
+    ])
     const now = await visibleWindows(bridge, title)
     if (now.length > 0) return { open: true, method: 'icon-click', hwnd: now[0].hwnd, point: [bx + ox, by + oy] }
   }
@@ -366,7 +371,7 @@ async function captureWindow(spec, { devices, bridge, config, exec }) {
     steps.push({ op: 'screen', out, crop: spec.crop })
   } else if (target === 'device' && spec.hwnd) {
     const info = await bridge.steps([{ op: 'info', hwnd: spec.hwnd }])
-    const window = info.steps.find(step => step.ok && step.window)?.window
+    const window = info.ok === false ? undefined : info.steps.find(step => step.ok && step.window)?.window
     if (!window) throw new Error('device hwnd is invalid or unavailable')
     if (!window.visible || window.minimized) {
       throw new Error('device hwnd must identify a visible, non-minimized window; open the console first or use device with topology_path')
@@ -390,12 +395,8 @@ async function captureWindow(spec, { devices, bridge, config, exec }) {
       ? { op: 'shot', hwnd: spec.hwnd, out, crop: spec.crop }
       : { op: 'shot', ensp: true, out, crop: spec.crop })
   }
-  const result = await bridge.steps(steps)
-  const shot = result.steps.filter((step) => step.ok && step.width).pop()
-  if (!shot) {
-    const failure = result.steps.find((step) => !step.ok)
-    throw new Error(`screenshot failed: ${failure?.error ?? 'unknown error'}`)
-  }
+  const [shot] = await completeBridgeSteps(bridge, steps)
+  if (!shot.width) throw new Error('screenshot did not return image dimensions')
   return { path: out, width: shot.width, height: shot.height, window: shot.window, notes }
 }
 
@@ -721,9 +722,16 @@ function createTools(config, bridgeRoot) {
         for (const step of batchResult.steps) results.push({ ...step, index: results.length,
           ...(['open', 'explore', 'spawn', 'bmclick', 'postclick', 'posttext', 'key', 'type', 'paste', 'settext'].includes(step.op)
             ? { completion: 'dispatched', postconditionVerified: false } : {}) })
-        if (batchResult.steps.some(step => step.ok === false)) halted = true
-        if (batchResult.steps.length < steps.length) results.push({ index: results.length, op: 'skipped',
-          ok: false, skipped: steps.slice(batchResult.steps.length).map(s => s.op), error: 'preceding GUI step failed' })
+        if (batchResult.ok === false || batchResult.steps.some(step => step.ok === false)) halted = true
+        if (batchResult.steps.length < steps.length) {
+          halted = true
+          results.push({ index: results.length, op: 'skipped', ok: false,
+            skipped: steps.slice(batchResult.steps.length).map(s => s.op),
+            error: batchResult.error ?? 'GUI batch did not execute the remaining steps' })
+        } else if (batchResult.ok === false && !batchResult.steps.some(step => step.ok === false)) {
+          results.push({ index: results.length, op: 'bridge_batch', ok: false,
+            error: batchResult.error ?? 'GUI batch did not complete successfully' })
+        }
         return batchResult
       }
       const flush = async () => {
@@ -735,13 +743,14 @@ function createTools(config, bridgeRoot) {
 
       for (const step of guiSteps) {
         const op = String(step.op ?? '')
+        if (!halted && ['start_all', 'stop_all', 'wait_ports', 'open_console', 'device_window', 'close_console'].includes(op)) {
+          await flush()
+        }
         if (halted) {
           results.push({ index: results.length, op, ok: false, skipped: true, error: 'preceding GUI step failed' })
           continue
         }
         if (op === 'start_all' || op === 'stop_all') {
-          await flush()
-          if (halted) continue
           const keyboard = op === 'start_all' && step.method !== 'toolbar'
           needsCursor ||= !keyboard
           const ports = devices.filter(device => device.comPort > 0).map(device => device.comPort)
@@ -777,8 +786,6 @@ function createTools(config, bridgeRoot) {
         if (op === 'wait_ports') {
           // Poll console ports instead of making the caller sleep blindly. The USG
           // boots a full VM and can take minutes, so waiting happens here, once.
-          await flush()
-          if (halted) continue
           const wanted = Array.isArray(step.ports) && step.ports.length > 0
             ? [...new Set(step.ports)]
             : (devices ?? []).filter((device) => device.comPort > 0).map((device) => device.comPort)
@@ -806,8 +813,6 @@ function createTools(config, bridgeRoot) {
         if (op === 'open_console' || op === 'device_window') {
           if (!devices) throw new Error(`${op} needs topology_path`)
           const target = String(step.device)
-          await flush()
-          if (halted) continue
           needsCursor = true
           let outcome
           try {
@@ -828,8 +833,6 @@ function createTools(config, bridgeRoot) {
           continue
         }
         if (op === 'close_console') {
-          await flush()
-          if (halted) continue
           const windows = await visibleWindows(bridge, String(step.device))
           if (windows.length) await run(windows.map((w) => ({ op: 'close', hwnd: w.hwnd })))
           else results.push({ index: results.length, op: 'close_console', ok: true, alreadyClosed: true })
@@ -966,7 +969,7 @@ function createTools(config, bridgeRoot) {
         type: 'array',
         required: true,
         items: { type: 'object', additionalProperties: true },
-        description: '[{device, commands:["display …"], out, expect?, settle_ms?, gap_ms?, keep_open?, force?}]. Commands are typed into the window so they run again; keep each entry to 1–4 short display commands so the screenshot fits. When expect is given (index-aligned with commands, same syntax as ensp_cli), the commands are first checked over telnet and the screenshot is skipped unless they pass — that is what keeps you from shooting a screen you would then have to read.',
+        description: '[{device, commands:["display …"], out, expect?, settle_ms?, gap_ms?, keep_open?, force?}]. Each command must be a single read-only display, ping, or tracert command. Keep entries to 1–4 short commands so the screenshot fits. When expect is given (index-aligned with commands, same syntax as ensp_cli), commands are first checked over telnet and the screenshot is skipped unless they pass.',
       },
       allow_overwrite: { type: 'boolean', description: 'Replace existing PNGs; defaults to true here.' },
       allow_cursor_takeover: { type: 'boolean', description: 'Acknowledge that opening windows uses real clicks; the pointer is restored afterwards.' },
@@ -990,6 +993,12 @@ function createTools(config, bridgeRoot) {
       const devices = (await readTopo(path)).devices
       const list = Array.isArray(args.shots) ? args.shots : []
       if (list.length === 0) throw new Error('shots must contain at least one entry')
+      for (const [index, spec] of list.entries()) {
+        const commands = spec?.commands
+        if (commands !== undefined && (!Array.isArray(commands) || commands.some(command => !isSafeProbeCommand(command, { allowTraffic: true })))) {
+          throw new Error(`shots[${index}].commands must contain only single read-only display, ping, or tracert commands`)
+        }
+      }
       const done = []
       const seen = new Map()
       for (let index = 0; index < list.length; index += 1) {
@@ -1005,7 +1014,7 @@ function createTools(config, bridgeRoot) {
           done.push({ device, out, ok: false })
           continue
         }
-        const commands = (Array.isArray(spec.commands) ? spec.commands : []).map(String)
+        const commands = spec.commands ?? []
         const expectList = Array.isArray(spec.expect) ? spec.expect : []
         if (expectList.length > 0 && spec.force !== true) {
           const target = devices.find((item) => item.name.toLowerCase() === String(device).toLowerCase())
@@ -1071,13 +1080,15 @@ function createTools(config, bridgeRoot) {
         // (otherwise the user sees the same window pop open several times).
         const reused = list.slice(index + 1).some((rest) => rest?.device === device)
         if (spec.keep_open !== true && !reused) steps.push({ op: 'close', title: device })
-        const result = await bridge.steps(steps)
-        const failed = result.steps.filter((step) => !step.ok)
-        const shot = result.steps.filter((step) => step.op === 'shot' && step.ok).pop()
-        if (failed.length > 0) notes.push(`${device}: ${failed.length} 步失败（${failed[0].error}）`)
+        const result = await bridge.steps(steps, { stopOnError: true })
+        const failed = result.steps.find(step => step.ok !== true)
+        const shot = result.steps.find(step => step.op === 'shot' && step.ok)
+        const ok = !failed && Boolean(shot) && result.ok !== false && result.steps.length === steps.length
+        const error = ok ? undefined : failed?.error ?? result.error ?? 'GUI capture batch did not complete successfully'
+        if (error) notes.push(`${device} 截图取证失败（${error}）`)
         // A window that did not repaint yields a byte-identical PNG. Say so
         // instead of letting the caller keep shooting the same frozen frame.
-        const fingerprint = await fileDigest(out)
+        const fingerprint = shot ? await fileDigest(out) : null
         const previous = seen.get(device)
         if (fingerprint && previous && previous.digest === fingerprint) {
           notes.push(`${device}: 这张截图与上一张「${previous.path}」完全相同——窗口可能没刷新（重开窗口或重新点击再截）。`)
@@ -1088,7 +1099,8 @@ function createTools(config, bridgeRoot) {
         done.push({
           device,
           out,
-          ok: Boolean(shot),
+          ok,
+          ...(error ? { error } : {}),
           width: shot?.width,
           height: shot?.height,
           commands: commands.length,
@@ -1201,6 +1213,14 @@ function createTools(config, bridgeRoot) {
         : null
       args = await hydrateInputs(args, (path, kind) => resolveWorkspacePath(path, exec, config, { mustExist: true, kind }))
       const entries = prepareCliEntries(args, topologyDevices)
+      if (args.echo_to_window) {
+        if (entries.length !== 1 || !entries[0].device) throw new Error('echo_to_window requires one named device')
+        const [entry] = entries
+        if (!entry.commands.every(line => isSafeProbeCommand(line, { allowTraffic: true }))
+            || entry.command_options.some(option => option.replies.length)) {
+          throw new Error('echo_to_window requires single-line display/ping/tracert probes without file exports or interactive replies')
+        }
+      }
       if (entries.some(entry => entry.recovery_commands) && !args.change_dir) throw new Error('recovery_commands requires change_dir')
       const changeRoot = args.change_dir === undefined ? null : await resolveWorkspacePath(args.change_dir, exec, config, { kind: 'change_dir' })
       if (args.dry_run === true) return lossless(redactValue({ port: entries[0].port, prompt: '', results: [], notes: ['Validated preview; no device connection or journal write.'], ok: true,
@@ -1218,12 +1238,6 @@ function createTools(config, bridgeRoot) {
         }
       }
       const solo = entries.length === 1
-      if (args.echo_to_window) {
-        if (!solo || !entries[0].device) throw new Error('echo_to_window requires one named device')
-        if (entries[0].commands.some((line) => !/^(display|ping|tracert)\b/iu.test(line))) {
-          throw new Error('echo_to_window only accepts display/ping/tracert commands; configuration must not execute twice')
-        }
-      }
       if (args.screenshot_out) {
         const out = await resolveWorkspacePath(args.screenshot_out, exec, config, { kind: 'screenshot_out' })
         await prepareOutput(out, true, 'screenshot_out')
@@ -1375,7 +1389,8 @@ function createTools(config, bridgeRoot) {
           const out = await resolveWorkspacePath(args.out_path, exec, config, { kind: 'out_path' })
           await prepareOutput(out, false, 'out_path')
           checkControl(executionOptions(exec))
-          await writeTopo(out, candidate.text, { encoding: parsed.encoding, bom: parsed.bom, flag: 'wx' })
+          await writeTopo(out, candidate.text, { encoding: parsed.encoding, bom: parsed.bom, flag: 'wx',
+            pythonConfig: config, ...executionOptions(exec) })
           written = out
         }
       } else if (action === 'rename') {
@@ -1398,7 +1413,8 @@ function createTools(config, bridgeRoot) {
           ? await resolveWorkspacePath(args.out_path, exec, config, { kind: 'out_path' })
           : join(dirname(path), `${basename(path, '.topo')}.edited.topo`)
         await prepareOutput(out, args.allow_overwrite === true, 'out_path')
-        await writeTopo(out, text, { encoding: parsed.encoding })
+        await writeTopo(out, text, { encoding: parsed.encoding, bom: parsed.bom, flag: args.allow_overwrite === true ? 'w' : 'wx',
+          pythonConfig: config, ...executionOptions(exec) })
         written = out
         notes.push('eNSP 需要在关闭该拓扑后重新打开，改动才会显示。')
       }

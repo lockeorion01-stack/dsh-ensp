@@ -36,6 +36,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as wt
 from contextlib import contextmanager
+from hmac import compare_digest
 import json
 import ntpath
 import os
@@ -1814,10 +1815,43 @@ def dispatch(op, args):
 
 # ------------------------------------------------------------------ run modes
 
+def execute_batch(steps, task, stop_on_error, results, before_step=None):
+    """Keep the desktop lock across every step, including clicks and input."""
+    if not steps:
+        return
+    with gui_transaction():
+        for index, step in enumerate(steps):
+            task.check()
+            t0 = time.monotonic()
+            op = step["op"]
+            task.state, task.dispatched = "running", True
+            if before_step:
+                before_step(index, op)
+            try:
+                payload = dispatch(op, {k: v for k, v in step.items() if k != "op"}) or {}
+                payload.setdefault("ok", True)
+            except TaskCancelled:
+                raise
+            except Exception as exc:
+                payload = {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc),
+                           "trace": traceback.format_exc()[-1200:]}
+            results.append(dict(payload, index=index, op=op, ms=int((time.monotonic() - t0) * 1000)))
+            if stop_on_error and not payload["ok"]:
+                break
+
+
+def checked_steps(steps):
+    if not isinstance(steps, list) or any(
+            not isinstance(step, dict) or not isinstance(step.get("op"), str) for step in steps):
+        raise ValueError("steps must be a list of objects with an op")
+    return steps
+
+
 def run_job(job_path):
     """One-shot batch.  One launch carries every step: the fast path."""
     with open(job_path, "r", encoding="utf-8") as fh:
         job = json.load(fh)
+    steps = checked_steps(job.get("steps", []))
     results = []
     started = time.time()
     current = {"index": None, "op": None}
@@ -1859,134 +1893,168 @@ def run_job(job_path):
     timeout = float(job.get("timeout_ms", 180000)) / 1000
     if not 0 < timeout <= 3600:
         raise ValueError("job timeout must be in (0, 3600000] ms")
-    watchdog = threading.Timer(timeout, expired)
-    watchdog.daemon = True
-    watchdog.start()
-    for index, step in enumerate(job.get("steps", [])):
-        try:
-            task.check()
-        except TaskCancelled:
-            break
-        if not isinstance(step, dict) or "op" not in step:
-            results.append({"index": index, "ok": False, "op": None,
-                            "error": "step must be an object with op"})
-            continue
-        op = step["op"]
+    def before_step(index, op):
         current.update(index=index, op=op)
         if job.get("status"):
             write_atomic(job["status"], {"pid": os.getpid(), "operation_id": job.get("operation_id"), "started": started,
                          "deadline": started + timeout, **current, **task.result()})
-        args = {k: v for k, v in step.items() if k != "op"}
-        t0 = time.time()
-        try:
-            with gui_transaction():
-                task.check()
-                task.state, task.dispatched = "running", True
-                if job.get("status"):
-                    write_atomic(job["status"], {"pid": os.getpid(), "operation_id": job.get("operation_id"),
-                                 "started": started, "deadline": started + timeout, **current, **task.result()})
-                payload = dispatch(op, args) or {}
-            payload.setdefault("ok", True)
-        except Exception as exc:
-            payload = {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc),
-                       "trace": traceback.format_exc()[-1200:]}
-        payload["index"] = index
-        payload["op"] = op
-        payload["ms"] = int((time.time() - t0) * 1000)
-        results.append(payload)
-        if task.event.is_set() or (job.get("stop_on_error") and not payload["ok"]):
-            break
+    watchdog = threading.Timer(timeout, expired)
+    watchdog.daemon = True
+    watchdog.start()
     try:
+        execute_batch(steps, task, job.get("stop_on_error", False), results, before_step)
         task.check()
     except TaskCancelled:
         task.event.set()
+    except Exception as exc:
+        index = len(results)
+        results.append({"index": index, "op": steps[index]["op"] if index < len(steps) else None,
+                        "ok": False, "error": str(exc)})
+    finally:
+        completed.set()
+        watchdog.cancel()
+        LOCAL.task = None
     task.state = "cancelled" if task.event.is_set() else "finished"
     out = {"ok": all(item["ok"] for item in results), "elevated": is_elevated(), "dpi_aware": DPI_MODE,
            "pid": os.getpid(), "steps": results, "ms": int((time.time() - started) * 1000)}
     out.update(task.result())
     if task.event.is_set():
         out.update(ok=False, cancelled=True)
-    completed.set()
-    watchdog.cancel()
-    write_atomic(job["result"], out)
     if job.get("status"):
         write_atomic(job["status"], {"pid": os.getpid(), "operation_id": job.get("operation_id"), **task.result(), "ok": out["ok"]})
-    LOCAL.task = None
+    write_atomic(job["result"], out)
+
+
+def resident_action(req):
+    op = req.get("op")
+    if op == "ping" and not req.get("task_id"):
+        return {"ok": True, "batch_protocol": 1, **dispatch(op, {})}, False
+    batch = op == "batch"
+    task = None
+    results = []
+    payload = {}
+    try:
+        steps = checked_steps(req.get("steps") if batch else [{**req, "op": op}])
+        task_id = req.get("task_id")
+        timeout = req.get("timeout_ms", 180000)
+        task = TASKS.begin(task_id, timeout) if task_id else Task("legacy-resident-request", timeout)
+        LOCAL.task = task
+        execute_batch(steps, task, req.get("stop_on_error", False), results)
+        task.check()
+        if not batch:
+            payload = results[0]
+    except TaskCancelled:
+        payload = {"ok": False, "error": "GUI task cancelled"}
+    except Exception as exc:
+        payload = {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc),
+                   "trace": traceback.format_exc()[-1200:]}
+    finally:
+        LOCAL.task = None
+        if task:
+            payload.update(TASKS.finish(task))
+            if task.event.is_set():
+                payload.update(ok=False, cancelled=True)
+    if batch:
+        payload.update(steps=results, ok=payload.get("ok", True) and all(row["ok"] for row in results))
+    return payload, any(row["op"] == "exit" and row["ok"] for row in results)
 
 
 def serve(port, token):
+    if not token:
+        raise ValueError("the resident bridge requires an authentication token")
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
     server.bind(("127.0.0.1", port))
     server.listen(8)
     log("listening %d" % port)
+    readers = threading.BoundedSemaphore(24)
+    actions = threading.BoundedSemaphore(8)
     while True:
         conn, _addr = server.accept()
-        threading.Thread(target=_serve_conn, args=(conn, token), daemon=True).start()
+        if not readers.acquire(blocking=False):
+            conn.close()
+            continue
+        try:
+            threading.Thread(target=_serve_conn, args=(conn, token, readers, actions), daemon=True).start()
+        except RuntimeError:
+            readers.release()
+            conn.close()
 
 
-def _serve_conn(conn, token):
-    buf = b""
+def read_resident_request(conn, limit=4 * 1024 * 1024, seconds=2):
+    """Bound total time and bytes before decoding or authenticating a frame."""
+    end = time.monotonic() + seconds
+    data = bytearray()
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("bridge authentication deadline exceeded")
+        conn.settimeout(remaining)
+        chunk = conn.recv(min(65536, limit - len(data) + 1))
+        if not chunk:
+            return None
+        line, sep, _ = chunk.partition(b"\n")
+        data.extend(line)
+        if len(data) > limit:
+            raise ValueError("bridge request exceeds byte limit")
+        if sep:
+            request = json.loads(data.decode("utf-8"))
+            if not isinstance(request, dict):
+                raise ValueError("bridge request must be an object")
+            return request
+
+
+def _serve_conn(conn, token, readers=None, actions=None):
     try:
-        conn.settimeout(900)
-        while True:
-            chunk = conn.recv(65536)
-            if not chunk:
-                return
-            buf += chunk
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                if not line.strip():
-                    continue
-                try:
-                    req = json.loads(line.decode("utf-8"))
-                except Exception as exc:
-                    conn.sendall((json.dumps({"ok": False, "error": "bad json: %s" % exc})
-                                  + "\n").encode())
-                    continue
-                if token and req.get("token") != token:
-                    conn.sendall((json.dumps({"id": req.get("id"), "ok": False,
-                                              "error": "bad token"}) + "\n").encode())
-                    continue
-                op = req.get("op")
-                if op in ("cancel_task", "task_status"):
-                    try:
-                        payload = {"ok": True, **TASKS.control(req.get("task_id"), op == "cancel_task")}
-                    except Exception as exc:
-                        payload = {"ok": False, "error": str(exc), "stop_confirmed": False}
-                    conn.sendall((json.dumps(payload) + "\n").encode())
-                    continue
-                t0 = time.time()
-                task = None
-                try:
-                    if req.get("task_id"):
-                        task = TASKS.begin(req["task_id"], req.get("timeout_ms", 180000))
-                    LOCAL.task = task
-                    with gui_transaction():
-                        check_task()
-                        if task:
-                            task.state, task.dispatched = "running", True
-                        payload = dispatch(op, {k: v for k, v in req.items() if k != "op"}) or {}
-                    payload.setdefault("ok", True)
-                except Exception as exc:
-                    payload = {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc),
-                               "trace": traceback.format_exc()[-1200:]}
-                finally:
-                    if task:
-                        task.state = "cancelled" if task.event.is_set() else "finished"
-                        task.finished_at = time.monotonic()
-                        payload.update(task.result())
-                        if task.event.is_set():
-                            payload.update(ok=False, cancelled=True)
-                    LOCAL.task = None
-                payload["id"] = req.get("id")
-                payload["ms"] = int((time.time() - t0) * 1000)
-                conn.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode())
-                if op == "exit":
-                    os._exit(0)
+        try:
+            req = read_resident_request(conn)
+        except (ValueError, RecursionError, TimeoutError):
+            return
+        if req is None:
+            return
+        conn.settimeout(2)
+        supplied = req.pop("token", None)
+        if not isinstance(supplied, str) or not supplied.isascii() or not compare_digest(supplied, token):
+            conn.sendall(b'{"ok":false,"error":"bad token"}\n')
+            return
+        op = req.get("op")
+        task_id = req.get("task_id")
+        if op in ("cancel_task", "task_status"):
+            try:
+                payload = {"ok": True, **TASKS.control(task_id, op == "cancel_task")}
+            except (ValueError, RuntimeError) as exc:
+                payload = {"ok": False, "error": str(exc), "stop_confirmed": False}
+            conn.sendall((json.dumps(payload) + "\n").encode())
+            return
+        needs_action_slot = not (op == "ping" and not task_id)
+        if needs_action_slot and actions and not actions.acquire(blocking=False):
+            payload = {"ok": False, "task_id": task_id, "state": "finished",
+                       "stop_confirmed": True, "may_have_applied": False,
+                       "error": "resident busy; action was not dispatched", "steps": []}
+            conn.sendall((json.dumps(payload) + "\n").encode())
+            return
+        if readers:
+            readers.release()
+            readers = None
+        try:
+            t0 = time.monotonic()
+            payload, exit_requested = resident_action(req)
+            payload["id"] = req.get("id")
+            payload["ms"] = int((time.monotonic() - t0) * 1000)
+            conn.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode())
+            if exit_requested:
+                os._exit(0)
+        finally:
+            if needs_action_slot and actions:
+                actions.release()
+    except (ConnectionError, TimeoutError):
+        pass
     except Exception:
         log("conn error: " + traceback.format_exc()[-500:])
     finally:
+        if readers:
+            readers.release()
         try:
             conn.close()
         except Exception:

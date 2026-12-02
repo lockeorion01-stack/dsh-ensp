@@ -115,6 +115,19 @@ test('failed raw input skips later keystrokes and convenience operations', async
   assert(out.steps.some(s => s.op === 'skipped' && s.skipped.includes('type')))
 })
 
+test('an empty or cancelled bridge batch halts convenience operations', async t => {
+  const f = await fixture(t)
+  for (const batch of [{ ok: false, steps: [] }, {
+    ok: false, error: 'cancelled after dispatch', steps: [{ op: 'cursor', ok: true }],
+  }]) {
+    let calls = 0
+    t.mock.method(Bridge.prototype, 'steps', async () => { calls++; return batch })
+    const result = await f.run({ steps: [{ op: 'cursor' }, { op: 'close_console', device: 'R1' }] })
+    assert.equal(result.ok, false)
+    assert.equal(calls, 1)
+    assert(result.steps.some(step => step.op === 'close_console' && step.skipped))
+  }
+})
 test('all GUI readiness inputs and control prerequisites validate before any mutation', async t => {
   const f = await fixture(t)
   for (const args of [

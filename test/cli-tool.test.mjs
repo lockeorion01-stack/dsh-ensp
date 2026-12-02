@@ -58,6 +58,24 @@ async function invoke(server, name, args) {
   return { response, value }
 }
 
+test('GUI echo rejects exports and interactive replies before any console connection', async t => {
+  const device = await fixture(t)
+  const server = createMcpServer({ workspace: await workspace(t), quiet: true })
+  for (const cmd of ['display version > output.txt', 'display diag output.txt']) {
+    const { response } = await invoke(server, 'ensp_cli', {
+      device: 'R1', port: device.port, echo_to_window: true, commands: [cmd],
+    })
+    assert.equal(response.result.isError, true)
+    assert.match(response.result.content[0].text, /without file exports/u)
+  }
+  const { response } = await invoke(server, 'ensp_cli', {
+    device: 'R1', port: device.port, dry_run: true, echo_to_window: true,
+    commands: [{ cmd: 'display version', replies: [{ expect: 'Test prompt', reply: 'no' }] }],
+  })
+  assert.equal(response.result.isError, true)
+  assert.equal(device.connections, 0)
+})
+
 test('configuration responses, transcripts and previews redact secrets after assertions', async t => {
   const device = await fixture(t, () => 'local-user admin password cipher config-only-secret')
   const root = await workspace(t), server = createMcpServer({ workspace: root, quiet: true })

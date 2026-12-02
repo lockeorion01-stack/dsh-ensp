@@ -1,8 +1,8 @@
-# dsh-ensp-fusion
+# dsh-ensp
 
 **面向华为 eNSP 的网络实验自动化插件，统一提供 DSH、MCP 和命令行入口。**
 
-本项目 **dsh-ensp-fusion** 基于开源项目进行二次开发与融合增强。其中，拓扑构建、解析与实验场景模块复用了 **lizi600jin** 的 [dsh-ensp](https://github.com/lizi600jin/dsh-ensp)；基础 GUI、控制台与文档流程经 ENSPLB 增强实现继承自 **YunoSeng** 的 [dsh-ensp](https://github.com/YunoSeng/dsh-ensp)。感谢原作者提供的基础实现。本项目整体采用 **GPL-3.0-or-later**，保留上游作者署名与许可声明，详见[来源与许可](#来源与许可)。
+本项目的 npm 包名是 `dsh-ensp-fusion`。拓扑构建、解析与实验场景模块复用自 **lizi600jin**，基础 GUI、控制台与文档流程经 ENSPLB 增强实现继承自 **YunoSeng**。本项目整体采用 **GPL-3.0-or-later**，保留上游作者署名与许可声明。 [lizi600jin/dsh-ensp](https://github.com/lizi600jin/dsh-ensp) · [YunoSeng/dsh-ensp](https://github.com/YunoSeng/dsh-ensp) · [来源与许可](#来源与许可)
 
 将拓扑构建、设备配置、协议检查、业务探测和报告取证连接成一套可重复执行的实验流程。适用于网络教学、协议实验、园区方案验证，以及需要通过 AI 客户端调用 eNSP 的开发者。
 
@@ -45,15 +45,15 @@
 | Word 报告 | 文档解释器安装 python-docx |
 | 设备运行 | 自行准备匹配的虚拟化环境、设备镜像与实验工作区 |
 
-仅使用离线拓扑和计划功能时无需 GUI 依赖。Python 已验证组合见 [requirements-windows.lock.txt](requirements-windows.lock.txt)；完整安装和排错见[部署手册](docs/DEPLOYMENT.zh-CN.md)。
+离线拓扑和计划功能无需 GUI 依赖。写 GB18030 拓扑使用 Python 标准库，CLI 可通过 `ENSP_PYTHON` 指定解释器。GUI 和文档依赖见 [requirements-windows.lock.txt](requirements-windows.lock.txt)，安装和排错见[部署手册](docs/DEPLOYMENT.zh-CN.md)。
 
 ## 快速开始
 
 ### 1. 获取并检查源码
 
 ```powershell
-git clone https://github.com/lockeorion01-stack/dsh-ensp-fusion.git
-Set-Location dsh-ensp-fusion
+git clone https://github.com/lockeorion01-stack/dsh-ensp.git
+Set-Location dsh-ensp
 npm ci --ignore-scripts
 node bin/dsh-ensp-mcp.mjs --version
 node bin/ensp-fusion.mjs tools
@@ -110,7 +110,7 @@ dsh plugin --profile desktop add "C:/tools/dsh-ensp-fusion/dsh-ensp-fusion-1.1.6
 }
 ```
 
-MCP 使用 stdio。GUI 和 Word 功能的解释器可分别通过 `--python`、`--docs-python` 指定，配置后重新加载 MCP 服务。
+MCP 使用 stdio。`--python` 可指定 GUI 桥和 GB18030 拓扑写入的解释器，`--docs-python` 可单独指定 Word 工具的解释器。Codex、Claude、Cursor 和 VS Code 的配置见[客户端接入](docs/MCP-CLIENTS.zh-CN.md)。
 
 **CLI**：直接调用 `node bin/ensp-fusion.mjs call <工具名> <参数.json> [工作区]`。五个命令行入口如下：
 
@@ -126,7 +126,7 @@ MCP 使用 stdio。GUI 和 Word 功能的解释器可分别通过 `--python`、`
 
 ## 实战案例与关联仓库
 
-本仓库 **dsh-ensp-fusion** 维护插件源码、DSH/MCP/CLI 入口、工具实现、安装部署和版本说明；配套仓库 **[dsh-ensp-fusion-cases](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases)** 维护实战过程、工具调用示例与可供修改的 JSON 计划。案例通过本项目的工具执行实验，案例文件可保存在独立工作区。
+本仓库维护插件源码、DSH/MCP/CLI 入口、工具实现、安装部署和版本说明。配套案例提供实战过程、工具调用示例和可供修改的 JSON 计划，可将案例文件放在独立工作区运行。 [dsh-ensp-fusion-cases](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases)
 
 | 案例与入口 | 适合学习的内容 | 配套文件 |
 | --- | --- | --- |
@@ -175,7 +175,7 @@ MCP 使用 stdio。GUI 和 Word 功能的解释器可分别通过 `--python`、`
 
 | 层次 | 结果 | 已覆盖范围 |
 | --- | --- | --- |
-| 软件回归 | PASS | 1.1.6 候选 371 项 Node 测试、24 项 MCP 冒烟 |
+| 软件回归 | PASS | Node 22 通过 378 项，Node 20 通过 376 项并跳过 2 项 Zstandard 测试，两个版本均通过 24 项 MCP 冒烟 |
 | 分发检查 | PASS | 插件检查、1.1.6 包检查、外部目录 CLI、MCP 初始化及发布前检查 |
 | DSH 0.2.2-rc.5 宿主服务 | 隔离检查 PASS | rc.5 宿主实测注册 19 个工具和 3 个技能。当前桌面 profile 的加载状态需用 `ensp_status` 核对 |
 | 拓扑绘图 | 样本已复核 | 21 台设备、29 条链路的估算冲突从 172 处降至 0 处，副本回读语义哈希一致。已在 eNSP 打开副本并复核当次视口截图 |
@@ -217,7 +217,7 @@ npm run check:dsh
 npm run check:dsh -- --app "C:/path/to/DeepSeek Harness.exe"
 ```
 
-`test:package` 依赖本机 npm 缓存和 tar；`check:dsh` 要求已安装目标 DSH 桌面版。这些检查不启动 eNSP。分发包只包含运行文件、文档、示例与夹具，开发脚本和完整测试应从源码运行。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+`test:package` 使用 tar 和 npm 锁文件验证干净安装。有完整 npm 缓存时可执行 `npm run test:package -- --offline`。`check:dsh` 需要目标 DSH 桌面版。分发包包含运行文件、文档、示例与夹具，完整验证流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 项目结构
 

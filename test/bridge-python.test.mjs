@@ -636,6 +636,85 @@ class FakeImage:
 
 
 class CancellationTests(unittest.TestCase):
+    def test_terminal_history_does_not_fill_the_active_registry_or_evict_pending_cancellation(self):
+        from bridge_control import TaskRegistry, TaskCancelled
+        registry = TaskRegistry(history_limit=2)
+        registry.control('late-cancelled-task', cancel=True)
+        for index in range(10):
+            task = registry.begin('completed-task-%04d' % index, 1000)
+            task.state = 'running'
+            registry.finish(task)
+        self.assertEqual(len(registry.tasks), 0)
+        self.assertEqual(len(registry.history), 2)
+        self.assertTrue(registry.control('completed-task-0009')['stop_confirmed'])
+        with self.assertRaises(TaskCancelled):
+            registry.begin('late-cancelled-task', 1000)
+
+    def test_authentication_reader_bounds_bytes_and_total_wait_time(self):
+        import socket
+        caller, server = socket.socketpair()
+        try:
+            caller.sendall(b'x' * 101)
+            with self.assertRaisesRegex(ValueError, 'byte limit'):
+                b.read_resident_request(server, limit=100)
+        finally:
+            caller.close()
+            server.close()
+        caller, server = socket.socketpair()
+        try:
+            with self.assertRaises(TimeoutError):
+                b.read_resident_request(server, seconds=0.02)
+        finally:
+            caller.close()
+            server.close()
+
+    def test_job_and_resident_lock_the_entire_batch(self):
+        import json, tempfile, threading
+        from contextlib import contextmanager
+        lock = threading.Lock()
+        first_step = threading.Event()
+        resident_waiting = threading.Event()
+        calls = []
+
+        @contextmanager
+        def desktop_lock():
+            if threading.current_thread() is not threading.main_thread():
+                resident_waiting.set()
+            with lock:
+                calls.append("acquire")
+                yield
+                calls.append("release")
+
+        def dispatch(op, args):
+            calls.append(op)
+            if op == 'job-activate':
+                first_step.set()
+                if not resident_waiting.wait(1):
+                    raise RuntimeError('resident did not reach the lock')
+            return {}
+
+        resident = []
+        def run_resident():
+            if first_step.wait(1):
+                resident.append(b.resident_action(dict(op='batch', steps=[
+                    dict(op='resident-activate'), dict(op='resident-input')]))[0])
+
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(b, 'gui_transaction', desktop_lock), \
+             patch.object(b, 'dispatch', dispatch), patch.object(b, 'is_elevated', return_value=False):
+            job, result = Path(folder) / 'job.json', Path(folder) / 'result.json'
+            job.write_text(json.dumps(dict(result=str(result), timeout_ms=3000,
+                steps=[dict(op='job-activate'), dict(op='job-input')])), encoding='utf8')
+            thread = threading.Thread(target=run_resident)
+            thread.start()
+            b.run_job(str(job))
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertTrue(json.loads(result.read_text(encoding='utf8'))['ok'])
+            self.assertTrue(resident[0]['ok'])
+            self.assertEqual(calls, ['acquire', 'job-activate', 'job-input', 'release',
+                                     'acquire', 'resident-activate', 'resident-input', 'release'])
+
     def test_job_cancel_before_launch_and_between_steps_is_bound_to_task_identity(self):
         import json, tempfile
         from pathlib import Path

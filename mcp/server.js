@@ -22,6 +22,8 @@ const PACKAGE_JSON = JSON.parse(readFileSync(resolve(PACKAGE_ROOT, 'package.json
 
 const SERVER_NAME = 'dsh-ensp-fusion'
 const SERVER_VERSION = PACKAGE_JSON.version
+const OFFLINE_READS = new Set(['ensp_scenarios', 'ensp_diagnose'])
+const supportsStructuredContent = version => version >= '2025-06-18'
 
 const RESOURCES = [
   {
@@ -118,7 +120,11 @@ function toContent(tool, args, value) {
 export function createMcpServer(options = {}) {
   const registry = createRegistry(options)
   const byName = new Map(registry.tools.map((tool) => [tool.name, tool]))
-  const log = options.quiet ? () => {} : (message) => process.stderr.write(`[dsh-ensp] ${message}\n`)
+  const log = message => {
+    if (!options.quiet && !process.stderr.writableNeedDrain) {
+      process.stderr.write(`[dsh-ensp] ${message.slice(0, 2048)}\n`)
+    }
+  }
 
   const serverInfo = { name: SERVER_NAME, version: SERVER_VERSION }
   const capabilities = {
@@ -133,7 +139,7 @@ export function createMcpServer(options = {}) {
     devices: [],
     message: 'No topology loaded yet. Call ensp_topo with action="list" and topology_path to load a snapshot.',
   }, null, 2)
-  let initialized = false
+  let negotiatedVersion
   const requests = new Map()
   function reserve(message) {
     if (message?.method !== 'tools/call' || message.id == null) return undefined
@@ -156,7 +162,7 @@ export function createMcpServer(options = {}) {
       case 'initialize': {
         const requested = params?.protocolVersion
         const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION
-        initialized = true
+        negotiatedVersion = protocolVersion
         log(`initialize from ${params?.clientInfo?.name ?? 'unknown'} (${protocolVersion}), workspace ${registry.cwd}`)
         reply(result(id, {
           protocolVersion,
@@ -180,6 +186,8 @@ export function createMcpServer(options = {}) {
           title: tool.title,
           description: tool.description,
           inputSchema: tool.inputSchema,
+          ...(negotiatedVersion >= '2025-03-26' && OFFLINE_READS.has(tool.name)
+            ? { annotations: { readOnlyHint: true, openWorldHint: false } } : {}),
         }))
         reply(result(id, { tools }))
         return
@@ -189,11 +197,16 @@ export function createMcpServer(options = {}) {
         if (!ticket?.controller) { reply(errorMessage(id, -32602, ticket?.error ?? 'tool calls require a request id')); return }
         const controller = ticket.controller
         const name = params?.name
-        const args = params?.arguments ?? {}
+        const args = params?.arguments === undefined ? {} : params.arguments
         const tool = byName.get(name)
         if (!tool) {
           requests.delete(id)
           reply(errorMessage(id, -32602, `unknown tool: ${name}`, { available: [...byName.keys()] }))
+          return
+        }
+        if (!args || typeof args !== 'object' || Array.isArray(args)) {
+          requests.delete(id)
+          reply(errorMessage(id, -32602, 'tool arguments must be an object'))
           return
         }
         const started = Date.now()
@@ -205,11 +218,15 @@ export function createMcpServer(options = {}) {
             topologySnapshot = JSON.stringify(value, null, 2)
           }
           log(`${name} ${isError ? 'failed' : 'ok'} in ${Date.now() - started} ms`)
-          reply(result(id, { content, isError }))
+          const structured = negotiatedVersion && supportsStructuredContent(negotiatedVersion)
+            && value && typeof value === 'object' && !Array.isArray(value)
+          reply(result(id, { content, isError, ...(structured ? { structuredContent: value } : {}) }))
         } catch (error) {
           const text = error instanceof Error ? error.message : String(error)
           log(`${name} failed in ${Date.now() - started} ms: ${text}`)
-          reply(result(id, { content: [{ type: 'text', text: error.execution ? JSON.stringify({ ok: false, error: text, execution: error.execution }) : text }], isError: true }))
+          const structuredContent = { ok: false, error: text, ...(error?.execution ? { execution: error.execution } : {}) }
+          reply(result(id, { content: [{ type: 'text', text: error?.execution ? JSON.stringify(structuredContent) : text }], isError: true,
+            ...(negotiatedVersion && supportsStructuredContent(negotiatedVersion) ? { structuredContent } : {}) }))
         } finally { if (requests.get(id) === controller) requests.delete(id) }
         return
       }
@@ -267,8 +284,8 @@ export function createMcpServer(options = {}) {
   }
 
   function start() {
-    if (!initialized) log(`serving on stdio, workspace ${registry.cwd}, ${registry.tools.length} tools`)
-    startStdio({
+    if (!negotiatedVersion) log(`serving on stdio, workspace ${registry.cwd}, ${registry.tools.length} tools`)
+    return startStdio({
       onMessage: handleMessage,
       onQueued: reserve,
       onClosing: () => { for (const controller of requests.values()) controller.abort(new Error('MCP transport closed')) },

@@ -1,18 +1,28 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
+import { mkdtemp, writeFile, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import test from 'node:test'
 
 import { Bridge } from '../lib/bridge-client.js'
 
 const TOKEN = 'offline-resident-token'
+const completedBatch = (request, steps = request.steps.map(() => ({ ok: true }))) => ({
+  ok: steps.every(row => row.ok), steps, task_id: request.task_id, stop_confirmed: true,
+})
 
 test('serve stops dependent input after a failed step when stopOnError is enabled', async t => {
-  const remote = await peer(t, (request, _socket, reply) => reply(request.op === 'click' ? { ok: false, error: 'covered' } : { ok: true }))
+  const remote = await peer(t, (request, _socket, reply) => {
+    if (request.op === 'ping') return reply({ ok: true })
+    reply(completedBatch(request, [{ ok: false, error: 'covered' }]))
+  })
   const bridge = new OfflineBridge({ mode: 'serve' }, remote.info)
   const out = await bridge.steps([{ op: 'click' }, { op: 'type' }], { stopOnError: true })
   assert.equal(out.ok, false)
-  assert.deepEqual(remote.seen.map(r => r.op), ['ping', 'click'])
+  assert.deepEqual(remote.seen.map(r => r.op), ['ping', 'batch'])
+  assert.equal(remote.seen[1].stop_on_error, true)
   assert.equal(out.steps.length, 1)
 })
 
@@ -67,7 +77,8 @@ async function peer(t, handle = (_request, _socket, reply) => reply({ ok: true }
       try {
         const request = JSON.parse(buffer.slice(0, index))
         seen.push(request)
-        const reply = (response) => socket.end(`${JSON.stringify(response)}\n`)
+        const reply = (response) => socket.end(JSON.stringify(request.op === 'ping'
+          ? { batch_protocol: 1, ...response } : response) + '\n')
         if (request.token !== TOKEN) reply({ ok: false, error: 'bad token' })
         else handle(request, socket, reply)
       } catch (error) {
@@ -91,6 +102,7 @@ test('concurrent callers share one launch and wait for a successful readiness re
   const waiting = deferred()
   let probes = 0
   const remote = await peer(t, (request, socket, reply) => {
+    if (request.op === 'batch') { reply(completedBatch(request, request.steps.map(step => ({ ok: true, id: step.id })))); return }
     if (request.op !== 'ping') { reply({ ok: true, id: request.id }); return }
     probes += 1
     if (probes === 1) reply({ ok: false, error: 'not ready' })
@@ -112,7 +124,7 @@ test('concurrent callers share one launch and wait for a successful readiness re
   assert.deepEqual(results.slice(5, 10), Array.from({ length: 5 }, (_, id) => ({ ok: true, id })))
   assert.deepEqual(results[10], { ok: true, steps: [{ ok: true, id: 'batch', index: 0, op: 'echo' }], transport: 'serve' })
   assert.equal(bridge.serving.healthy, true)
-  assert.deepEqual(bridge.serving.info, { ok: true, pid: 42, elevated: true })
+  assert.deepEqual(bridge.serving.info, { ok: true, pid: 42, elevated: true, batch_protocol: 1 })
   assert.equal(bridge.starting, null)
   assert.deepEqual(await bridge.request({ op: 'echo', id: 'reused' }), { ok: true, id: 'reused' })
   assert.equal(bridge.launches, 1)
@@ -165,8 +177,10 @@ test('readiness exhaustion stays unhealthy without relaunching, then can retry',
 for (const mode of ['serve', 'auto']) {
   test(`${mode} batches retain op/index and propagate failed steps without job replay`, async (t) => {
     const remote = await peer(t, (request, _socket, reply) => {
-      if (request.op === 'type') reply({ ok: false, error: 'target unavailable', trace: 'offline trace', ms: 3 })
-      else reply({ ok: true, op: 'wrong-peer-op', index: 99, ms: 1 })
+      if (request.op === 'ping') return reply({ ok: true })
+      reply(completedBatch(request, request.steps.map(step => step.op === 'type'
+        ? { ok: false, error: 'target unavailable', trace: 'offline trace', ms: 3 }
+        : { ok: true, op: 'wrong-peer-op', index: 99, ms: 1 })))
     })
     const bridge = new OfflineBridge({ mode }, remote.info)
     const result = await bridge.steps([{ op: 'click' }, { op: 'type' }, { op: 'key' }])
@@ -179,13 +193,17 @@ for (const mode of ['serve', 'auto']) {
       ],
       transport: 'serve',
     })
-    assert.deepEqual(remote.seen.map((request) => request.op), ['ping', 'click', 'type', 'key'])
+    assert.deepEqual(remote.seen.map(request => request.op), ['ping', 'batch'])
+    assert.deepEqual(remote.seen[1].steps.map(step => step.op), ['click', 'type', 'key'])
     assert.deepEqual(bridge.jobs, [])
   })
 }
 
 test('default mode uses serve, empty batches do not launch, and exit clears the resident', async (t) => {
-  const remote = await peer(t, (request, _socket, reply) => reply({ ok: true, ...(request.op === 'exit' ? { bye: true } : {}) }))
+  const remote = await peer(t, (request, _socket, reply) => {
+    if (request.op === 'ping') return reply({ ok: true })
+    reply(completedBatch(request, request.steps.map(step => ({ ok: true, ...(step.op === 'exit' ? { bye: true } : {}) }))))
+  })
   const bridge = new OfflineBridge({}, remote.info)
   assert.deepEqual(await bridge.steps([]), { ok: true, steps: [], transport: 'serve' })
   assert.equal(bridge.launches, 0)
@@ -194,7 +212,7 @@ test('default mode uses serve, empty batches do not launch, and exit clears the 
   assert.equal(bridge.serving, null)
   assert.equal((await bridge.ensureServing()).healthy, true)
   assert.equal(bridge.launches, 2)
-  assert.deepEqual(remote.seen.map((request) => request.op), ['ping', 'ping', 'exit', 'ping'])
+  assert.deepEqual(remote.seen.map((request) => request.op), ['ping', 'batch', 'batch', 'ping'])
   assert.deepEqual(bridge.jobs, [])
 })
 
@@ -284,19 +302,39 @@ test('requestTo times out a silent connection and invalidates health', async (t)
   assert.equal(info.healthy, false)
 })
 
-for (const droppedIndex of [0, 1]) {
-  test(`auto never replays mutations when response ${droppedIndex + 1} is lost`, async (t) => {
-    let mutations = 0
-    const remote = await peer(t, (request, socket, reply) => {
-      if (request.op !== 'ping' && mutations++ === droppedIndex) socket.end()
-      else reply({ ok: true })
-    })
-    const bridge = new OfflineBridge({ mode: 'auto', timeoutMs: 5000 }, remote.info)
-    bridge.jobResult = { ok: true, steps: [] }
-    await assert.rejects(bridge.steps([{ op: 'click' }, { op: 'type' }, { op: 'key' }]), /closed before a complete response/)
-    assert.deepEqual(remote.seen.map((request) => request.op), ['ping', 'click', 'type'].slice(0, droppedIndex + 2))
-    assert.equal(bridge.serving.healthy, false)
-    assert.equal(bridge.launches, 1)
-    assert.deepEqual(bridge.jobs, [])
+test('auto never replays a resident batch after its response is lost', async (t) => {
+  const remote = await peer(t, (request, socket, reply) => {
+    if (request.op === 'batch') return socket.end()
+    reply({ ok: true, task_id: request.task_id, stop_confirmed: true })
   })
-}
+  const bridge = new OfflineBridge({ mode: 'auto', timeoutMs: 5000 }, remote.info)
+  bridge.jobResult = { ok: true, steps: [] }
+  await assert.rejects(bridge.steps([{ op: 'click' }, { op: 'type' }]), /closed before a complete response/)
+  assert.deepEqual(remote.seen.map(request => request.op), ['ping', 'batch', 'cancel_task'])
+  assert.equal(bridge.serving.healthy, false)
+  assert.equal(bridge.launches, 1)
+  assert.deepEqual(bridge.jobs, [])
+})
+
+test('terminal job queries release active references and remove only that job evidence', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ensp-job-lifecycle-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const bridge = new Bridge({ mode: 'job' }, {})
+  const taskId = 'terminal-job-identity'
+  const ref = { transport: 'job', retained: true, dir,
+    job: join(dir, 'job.json'), result: join(dir, 'result.json'),
+    status: join(dir, 'status.json'), cancel: join(dir, 'cancel.json') }
+  for (const path of [ref.job, ref.cancel]) await writeFile(path, '{}')
+  await writeFile(join(dir, 'unrelated.txt'), 'keep')
+  bridge.addTask(taskId, ref)
+  await writeFile(ref.status, JSON.stringify({ task_id: taskId, state: 'running', stop_confirmed: false }))
+  assert.equal((await bridge.queryTask(taskId)).state, 'running')
+  assert.equal(bridge.tasks.size, 1)
+  await writeFile(ref.result, JSON.stringify({ task_id: 'mismatched-id', stop_confirmed: true }))
+  assert.equal((await bridge.queryTask(taskId)).stop_confirmed, false)
+  await writeFile(ref.result, JSON.stringify({ task_id: taskId, state: 'cancelled', stop_confirmed: true }))
+  assert.equal((await bridge.queryTask(taskId)).stop_confirmed, true)
+  assert.equal(bridge.tasks.size, 0)
+  assert.deepEqual(await readdir(dir), ['unrelated.txt'])
+  assert.equal((await bridge.queryTask(taskId)).state, 'cancelled')
+})

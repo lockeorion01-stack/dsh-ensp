@@ -11,7 +11,9 @@ npm run check:release
 git diff --check
 ```
 
-`test:package`需要本机npm缓存和tar，验证离线干净安装及打包入口。GUI实测依赖Windows/eNSP环境，不由这些检查自动启动。`check:plugin`使用注册契约检查，不表示完整DSH宿主已运行。
+Windows 下可把 `ENSP_PYTHON` 和 `ENSP_TEST_PYTHON` 指向同一个解释器。前者供工具编码和桥接使用，后者供 Python 回归测试使用。GUI 和文档依赖通过 `python -m pip install -r requirements-windows.lock.txt` 安装。源码中的 `.github/workflows/verify.yml` 在 Windows 上使用 Node 20 和 22 执行回归、插件、打包和发布检查。
+
+`test:package` 使用 tar 和锁定依赖做干净安装及打包入口验证。已预热 npm 缓存的离线环境可运行 `npm run test:package -- --offline`。`check:plugin` 检查工具注册契约。真实 eNSP 操作另走现场验收。
 
 修改DSH依赖或插件契约时，在目标DSH桌面环境额外执行`npm run check:dsh`，核对实际宿主的兼容性判定、服务注册、原生执行器及卸载。非默认安装位置通过`-- --app "C:/path/to/DeepSeek Harness.exe"`指定；报告默认在系统临时目录`dsh-ensp-fusion/dsh-host-check.json`。隔离验证不修改profile，也不代表完整模型会话或设备业务通过。
 

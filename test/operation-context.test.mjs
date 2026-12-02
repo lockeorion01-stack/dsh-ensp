@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtemp, readFile, readdir, rm, writeFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -51,6 +53,30 @@ test('metadata overflow retains terminal state and removes only expired closed r
   assert.equal(await readFile(join(root, 'dcba.active.jsonl'), 'utf8'), 'active')
   const rows = (await readFile(join(root, 'aaaa.closed.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse)
   assert.equal(rows.at(-1).type, 'finished'); assert.equal(rows.at(-1).omitted_events, 1)
+})
+
+test('a dead writer leaves readable interrupted evidence and frees its active reservation', { timeout: 5000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'ensp-log-owner-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const moduleUrl = JSON.stringify(new URL('../lib/execution-events.js', import.meta.url).href)
+  const child = spawn(process.execPath, ['--input-type=module', '-e',
+    'import { openExecutionLog } from ' + moduleUrl + ';'
+      + 'const log = await openExecutionLog(process.argv[1], "bbbb");'
+      + 'await log.event({type:"started"}); process.send("ready"); setInterval(() => {}, 1000);', root],
+  { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
+  t.after(() => child.kill())
+  await once(child, 'message')
+  const active = (await readdir(root)).find(name => name.endsWith('.active.jsonl'))
+  assert(active)
+  await assert.rejects(openExecutionLog(root, 'aaaa', { maxBytes: 20000 }), /capacity/u)
+  const exited = once(child, 'close')
+  child.kill()
+  await exited
+  await writeFile(join(root, 'allocation.lock'), '') // legacy lock left by a crashed pre-upgrade process
+  const log = await openExecutionLog(root, 'aaaa', { maxBytes: 20000 })
+  await log.close()
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'bbbb.interrupted.jsonl'), 'utf8')), { type: 'started' })
+  assert(!(await readdir(root)).includes(active))
 })
 
 test('instrumented exceptions keep diagnostic identity while redacting known secrets', async () => {

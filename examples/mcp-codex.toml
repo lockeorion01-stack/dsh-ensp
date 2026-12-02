@@ -1,0 +1,8 @@
+[mcp_servers.ensp-fusion]
+command = "node"
+args = [
+  "C:/tools/dsh-ensp-fusion/bin/dsh-ensp-mcp.mjs",
+  "--workspace", "C:/labs/ensp",
+]
+startup_timeout_sec = 20
+tool_timeout_sec = 200

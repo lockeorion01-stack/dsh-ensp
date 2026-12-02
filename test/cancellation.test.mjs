@@ -115,7 +115,7 @@ test('real MCP stdio cancellation bypasses a blocked call and cancels a queued c
   const lines = [], done = deferred(); let buffer = ''
   child.stdout.on('data', chunk => { buffer += chunk; while (buffer.includes('\n')) { const end = buffer.indexOf('\n'); lines.push(JSON.parse(buffer.slice(0, end))); buffer = buffer.slice(end + 1); if (lines.length === 2) done.resolve() } })
   child.stderr.resume()
-  const send = value => child.stdin.write(JSON.stringify(value) + '\n')
+  const send = value => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\n')
   const call = id => ({ id, method: 'tools/call', params: { name: 'ensp_cli', arguments: { port: peer.port, commands: ['first', 'never'], save: false } } })
   send(call(1)); send(call(2)); await first.promise
   send({ method: 'notifications/cancelled', params: { requestId: 2 } }); send({ method: 'notifications/cancelled', params: { requestId: 1 } })
@@ -154,7 +154,7 @@ for (const confirms of [true, false]) test(`resident cancellation ${confirms ? '
       pending += chunk; if (!pending.includes('\n')) return
       const req = JSON.parse(pending.slice(0, pending.indexOf('\n'))); seen.push(req.op)
       assert.equal(req.token, 'test-resident')
-      if (req.op === 'click') { activeId = req.task_id; entered.resolve(); return }
+      if (req.op === 'batch') { activeId = req.task_id; entered.resolve(); return }
       if (req.op === 'cancel_task') { if (confirms) setTimeout(() => { stopped = true }, 40) }
       socket.end(JSON.stringify({ ok: true, task_id: req.task_id, stop_confirmed: stopped, state: stopped ? 'cancelled' : 'running' }) + '\n')
     })
@@ -172,10 +172,12 @@ for (const confirms of [true, false]) test(`resident cancellation ${confirms ? '
   assert.equal(result.execution.status, confirms ? 'cancelled' : 'unconfirmed')
   assert.equal(result.execution.stop_confirmed, confirms); assert.equal(result.execution.may_have_applied, true)
   assert(performance.now() - start < 2800)
-  assert.equal(seen.filter(v => v === 'click').length, 1); assert(!seen.includes('never'))
+  assert.equal(seen.filter(v => v === 'batch').length, 1)
   assert.equal(result.execution.task_refs[0].task_id, activeId)
   stopped = true
   assert.equal((await bridge.queryTask(activeId)).stop_confirmed, true)
+  assert.equal(bridge.tasks.size, 0)
+  assert.equal((await bridge.queryTask(activeId)).task_id, activeId)
 })
 
 test('a resident reply that explicitly lacks stop confirmation cannot release the next step or trigger fallback', async t => {
@@ -187,6 +189,7 @@ test('a resident reply that explicitly lacks stop confirmation cannot release th
       buffer += chunk
       if (!buffer.includes('\n')) return
       const request = JSON.parse(buffer.slice(0, buffer.indexOf('\n'))); seen.push(request.op)
+      if (request.op === 'cancel_task') return socket.end()
       socket.end(JSON.stringify({ ok: true, task_id: request.task_id, stop_confirmed: false, state: 'running' }) + '\n')
     })
   })
@@ -200,7 +203,7 @@ test('a resident reply that explicitly lacks stop confirmation cannot release th
     assert.equal(error.execution.status, 'unconfirmed'); assert.equal(error.execution.stop_confirmed, false)
     assert.equal(error.execution.task_refs.length, 1); return true
   })
-  assert.deepEqual(seen, ['click'])
+  assert.deepEqual(seen, ['batch', 'cancel_task'])
 })
 
 test('cancelled readiness cannot send a late command after a blocked open eventually resolves', async () => {

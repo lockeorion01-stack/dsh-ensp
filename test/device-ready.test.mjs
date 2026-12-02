@@ -72,11 +72,11 @@ test('readiness deadline is monotonic and does not follow wall-clock changes', a
   t.mock.method(Date, 'now', () => 0)
   let attempts = 0
   const start = performance.now()
-  const out = await waitDevicesReady([{ name: 'AR', comPort: 8000 }], { timeoutMs: 30, sessionFactory: () => ({
+  const out = await waitDevicesReady([{ name: 'AR', comPort: 8000 }], { timeoutMs: 80, sessionFactory: () => ({
     open: async () => { attempts++; throw Error('unreachable') }, command() { assert.fail('not connected') }, close() {},
   }) })
   assert.equal(out.ok, false)
-  assert(attempts >= 1 && attempts <= 2, 'a timer may wake just before the deadline; retries remain bounded')
+  assert.equal(attempts, 1, 'no retry can fit before the deadline')
   assert(performance.now() - start < 500)
 })
 
