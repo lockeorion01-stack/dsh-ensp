@@ -7,7 +7,9 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolsService, defineTool } from '@deepseek-ai/dsh-tools'
-import { ToolExecutionPipeline, executeToolBatch } from '@deepseek-ai/dsh-tools/pipeline'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { SessionDataService } from '@deepseek-ai/dsh-session-data'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { Bridge } from '../lib/bridge-client.js'
 import { instrumentTool } from '../lib/operation-context.js'
@@ -16,24 +18,23 @@ import * as plugin from '../index.js'
 test('target DSH SDK registers, dispatches, validates and unloads the plugin', async t => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   const sdk = JSON.parse(await readFile(new URL('../node_modules/@deepseek-ai/dsh-tools/package.json', import.meta.url), 'utf8'))
-  assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], '0.2.2-rc.1 || 0.2.2-rc.3 || 0.2.2-rc.5')
-  assert.ok(['0.2.2-rc.1', '0.2.2-rc.3', '0.2.2-rc.5'].includes(sdk.version), `unverified SDK: ${sdk.version}`)
+  assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], '0.3.0-rc.1')
+  assert.equal(sdk.version, '0.3.0-rc.1', `unverified SDK: ${sdk.version}`)
   const cwd = await mkdtemp(join(tmpdir(), 'ensp-dsh-sdk-'))
   t.after(() => rm(cwd, { recursive: true, force: true }))
   const ctx = new Context()
+  const data = await ctx.plugin(SessionDataService)
+  const projections = await ctx.plugin(SessionProjectionRegistry, {})
   const prompt = await ctx.plugin(SystemPrompt, {})
   const registry = await ctx.plugin(ToolsService)
-  t.after(async () => { await registry.dispose(); await prompt.dispose() })
+  t.after(async () => { await registry.dispose(); await prompt.dispose(); await projections.dispose(); await data.dispose() })
   // SkillRegistry is supplied by the host; check:dsh verifies the actual service.
   ctx.provide('skills', { register() {} })
+  const disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
+  t.after(() => { if (typeof disposeRoot === 'function') disposeRoot(); else disposeRoot?.dispose?.() })
   const mounted = await ctx.plugin(plugin, plugin.Config({}))
   t.after(() => mounted.dispose())
-  assert.equal(ctx.tools.definitions().length, 19)
-  const pipeline = new ToolExecutionPipeline(ctx)
-  ctx.tools.setExecutor({
-    describe: tools => ({ schemas: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) }),
-    execute: input => executeToolBatch(input, pipeline, () => 1),
-  })
+  assert.equal(ctx.tools.getAll().length, 19)
   const assembly = await ctx.systemPrompt.assemble()
   assert.equal(assembly.tools.length, 19)
   assert.ok(assembly.sections.some(s => s.name === 'ensp:automation'))
@@ -179,5 +180,5 @@ test('target DSH SDK registers, dispatches, validates and unloads the plugin', a
     assert.equal(expired.value.payload, undefined)
   } finally { unregister() }
   await mounted.dispose()
-  assert.equal(ctx.tools.definitions().length, 0)
+  assert.equal(ctx.tools.getAll().length, 0)
 })

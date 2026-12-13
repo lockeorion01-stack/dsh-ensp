@@ -12,7 +12,7 @@
 
 > **配套实战案例**：[dsh-ensp-fusion-cases](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases) 提供园区网实战与 OSPF 单区域案例、配置清单和验收计划。首次使用先完成[快速开始](#快速开始)，再按[实战案例与关联仓库](#实战案例与关联仓库)选择实验。
 
-当前源码候选 **1.1.6**，支持 DSH 0.2.2-rc.1、rc.3 和 rc.5。批量 CLI 继承视图及保存选项，日志可按原始 ID 选择后脱敏。绘图技能通过 ensp_topo 离线检查和修正标签重叠，输出可编辑的拓扑副本。[1.1.6 更新说明](docs/releases/1.1.6.zh-CN.md)
+当前源码候选 **1.1.7**，支持 DSH 0.3.0-rc.1。本轮对齐宿主 0.3.0-rc.1 的 `dsh-tool-registry-native` 原生根注册表与 `sessionData → sessionProjections → systemPrompt → tools` 服务链，旧 peer 声明在宿主门禁前会被拒绝。批量 CLI 继承视图及保存选项，日志可按原始 ID 选择后脱敏。绘图技能通过 ensp_topo 离线检查和修正标签重叠，输出可编辑的拓扑副本。[1.1.7 更新说明](docs/releases/1.1.7.zh-CN.md)
 
 候选包含 [M1 失败判定与崩溃取证](docs/M1-IMPLEMENTATION.zh-CN.md)和 [M2 取消与统一截止时间](docs/M2-IMPLEMENTATION.zh-CN.md)。取消后可查看动作是否已停止，再决定如何恢复。
 
@@ -38,8 +38,8 @@
 | 项目 | 当前要求与已验证范围 |
 | --- | --- |
 | Node.js | 20 及以上；源码安装使用 npm 和锁文件 |
-| DSH 插件 | DSH **0.2.2-rc.1、0.2.2-rc.3、0.2.2-rc.5**；其他宿主版本需另行核验 |
-| Node 依赖 | `@deepseek-ai/dsh-tools` 仅接受上述三个版本；锁文件使用 rc.3；`@deepseek-ai/schemastery@3.19.0` |
+| DSH 插件 | DSH **0.3.0-rc.1**；0.3.0-rc.0、0.3.0、0.3.1-rc.1 与 0.2.2 系列均被宿主门禁拒绝（已断言） |
+| Node 依赖 | `@deepseek-ai/dsh-tools@0.3.0-rc.1`；开发依赖含 `dsh-session-data`、`dsh-session-projection`（同为 0.3.0-rc.1）；`@deepseek-ai/schemastery@3.20.0` |
 | MCP / CLI | 独立运行，无需启动 DSH；仍需安装本包的 Node 依赖 |
 | GUI 自动化 | Windows 交互桌面、eNSP、Python、pywin32、Pillow，以及匹配的权限 |
 | Word 报告 | 文档解释器安装 python-docx |
@@ -59,7 +59,7 @@ node bin/dsh-ensp-mcp.mjs --version
 node bin/ensp-fusion.mjs tools
 ```
 
-当前源码候选应显示 `1.1.6`，`tools` 应列出 19 项及其参数 schema。这两条检查命令不会启动 eNSP。
+当前源码候选应显示 `1.1.7`，`tools` 应列出 19 项及其参数 schema。这两条检查命令不会启动 eNSP。
 
 ### 2. 生成第一个拓扑
 
@@ -89,7 +89,7 @@ node bin/ensp-fusion.mjs call ensp_cli (Join-Path $Lab 'cli-plan.json') $Lab
 **DSH 插件**：在源码根目录运行 `npm pack --ignore-scripts`，然后将生成的包安装到实际使用的 profile。以下以 `desktop` 为例：
 
 ```powershell
-dsh plugin --profile desktop add "C:/tools/dsh-ensp-fusion/dsh-ensp-fusion-1.1.6.tgz"
+dsh plugin --profile desktop add "C:/tools/dsh-ensp-fusion/dsh-ensp-fusion-1.1.7.tgz"
 ```
 
 替换为实际包路径。首次接入还需按[DSH 配置说明](docs/DEPLOYMENT.zh-CN.md#4-dsh接入)合并 bundle；升级后重新加载插件。DSH rc.3 会拒绝旧 1.1.2 的 rc.1 单版本声明；若仍显示旧版，检查实际加载路径和缓存，并通过 `ensp_status` 核对版本、构建指纹及加载时间。
@@ -187,17 +187,17 @@ CLI 可在源码目录运行 `node bin/ensp-fusion.mjs call ensp_ref examples/re
 
 ## 验证结果与已知限制
 
-下表同时列出 1.1.6 软件/绘图验证和仍有效的历史现场验收结论。软件检查、配置持久化、拓扑视觉和园区业务分别记录：
+下表同时列出 1.1.7 软件/宿主验证和仍有效的历史现场验收结论。软件检查、配置持久化、拓扑视觉和园区业务分别记录：
 
 | 层次 | 结果 | 已覆盖范围 |
 | --- | --- | --- |
-| 软件回归 | PASS | Node 22 通过 378 项，Node 20 通过 376 项并跳过 2 项 Zstandard 测试，两个版本均通过 24 项 MCP 冒烟 |
-| 分发检查 | PASS | 插件检查、1.1.6 包检查、外部目录 CLI、MCP 初始化及发布前检查 |
-| DSH 0.2.2-rc.5 宿主服务 | 隔离检查 PASS | rc.5 宿主实测注册 19 个工具和 3 个技能。当前桌面 profile 的加载状态需用 `ensp_status` 核对 |
+| 软件回归 | PASS | Node 24.19.0 运行 382 项、通过 379 项、跳过 3 项（平台/Zstandard 相关）；24 项 MCP 冒烟全部通过 |
+| 分发检查 | PASS | 插件检查、1.1.7 包检查、外部目录 CLI、MCP 初始化及发布前检查 |
+| DSH 0.3.0-rc.1 宿主服务 | 隔离检查 PASS | rc.1 宿主实测注册 19 个工具和 3 个技能，系统提示装配成功。当前桌面 profile 的加载状态需用 `ensp_status` 核对 |
 | 拓扑绘图 | 样本已复核 | 21 台设备、29 条链路的估算冲突从 172 处降至 0 处，副本回读语义哈希一致。已在 eNSP 打开副本并复核当次视口截图 |
 | 三台 USG 配置持久化 | PASS | 真实 VRP 控制台、版本及配置回读；设备保存、工程关闭并同路径重开后，选定关键项 39/39/23 全部匹配 |
 | 72h 诊断采集 | **未完成 / 非验收** | 2026-11-22 主运行于 13h30m 后因 FW-01 console 连接超时触发保护性中断；覆盖率 18.75%，slot 806 有一条与人工 console 操作时间重合的无效样本。加固后 3 分钟 smoke 完成；30 分钟短跑约 236 秒时由用户要求停止。正式 72h 未启动。详见 [`项目基底`](docs/PROJECT-FOUNDATION.zh-CN.md) |
-| 桌面安装与运行会话同步 | 历史核验 | 2026-11-14 的安装路径核验对应当时构建，不等于当前 1.1.6 安装部署；见 [部署核验](docs/releases/1.1.3.zh-CN.md#后续部署核验) |
+| 桌面安装与运行会话同步 | 历史核验 | 2026-11-14 的安装路径核验对应当时构建，不等于当前 1.1.7 安装部署；见 [部署核验](docs/releases/1.1.3.zh-CN.md#后续部署核验) |
 | 园区业务总验收 | **FAIL** | 冷 ARP、端到端吞吐及指定固件 TCP 隔离仍有失败 |
 
 宿主验证在独立进程调用已安装 DSH 的真实服务，不修改用户 profile，也不覆盖完整桌面模型会话。三台 USG 的配置持久化通过不能证明数据面、HRP 接管时限、吞吐或长时间稳定性通过。
@@ -252,7 +252,7 @@ npm run check:dsh -- --app "C:/path/to/DeepSeek Harness.exe"
 | 文档 | 内容 |
 | --- | --- |
 | [配套实战案例集](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases) | 独立案例仓库：园区网实战、OSPF 场景蓝图、配置清单及验收计划；使用顺序见[实战案例与关联仓库](#实战案例与关联仓库) |
-| [1.1.6 更新说明](docs/releases/1.1.6.zh-CN.md) / [更新日志](CHANGELOG.md) | 当前候选、参数继承、日志脱敏与绘图避让能力及其验证边界 |
+| [1.1.7 更新说明](docs/releases/1.1.7.zh-CN.md) / [更新日志](CHANGELOG.md) | 当前候选（DSH 0.3.0-rc.1 兼容）、版本对比、升级回退与验证边界 |
 | [部署手册](docs/DEPLOYMENT.zh-CN.md) | DSH/MCP/CLI 接入、依赖与排错 |
 | [场景实验准备](docs/SCENARIO-LABS.zh-CN.md) | 50 场景、47 蓝图生成、地址配置与当前限制 |
 | [统一验收](docs/ACCEPTANCE-RUNNER.zh-CN.md) / [变更管理](docs/CHANGE-MANAGEMENT.zh-CN.md) | 计划、断言、日志和恢复 |

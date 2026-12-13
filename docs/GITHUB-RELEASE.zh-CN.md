@@ -1,11 +1,11 @@
 # GitHub 提交与分发指南
 
-当前源码候选为 **1.1.6**。DSH 兼容声明覆盖 0.2.2-rc.1、rc.3 和 rc.5。源码推送、创建 GitHub Release 和发布 npm 包分别执行。
+当前源码候选为 **1.1.7**。DSH 兼容声明只覆盖 0.3.0-rc.1。源码推送、创建 GitHub Release 和发布 npm 包分别执行。
 
 ## 发布说明应包含的内容
 
-- 1.1.6 修正设备名居中占位、端口文字与连线、编号底框和画布边缘的检查。自 1.1.5 起，插件提供绘图技能、批量 CLI 默认参数继承及按原始 ID 筛选后脱敏的日志导出。[版本说明](releases/1.1.6.zh-CN.md)
-- Node 22 通过 378 项，Node 20 通过 376 项并跳过 2 项需要 Node 22.15+ 的 Zstandard 测试。两个版本均通过 24 项 MCP 冒烟。DSH rc.5 隔离宿主注册了 19 个工具和 3 个技能。桌面用户可用 `ensp_status` 核实本次会话实际加载的构建。 [部署手册](DEPLOYMENT.zh-CN.md)
+- 1.1.7 对齐 DSH 0.3.0-rc.1：原生工具执行改由 `@deepseek-ai/dsh-tool-registry-native` 的 `NativeToolRegistry` 提供，服务链补 `sessionData`、`sessionProjections`，`dsh-tools` 与 `schemastery` 精确版本随之更新。[版本说明](releases/1.1.7.zh-CN.md)
+- 宿主版本检查与 `npm test` 已在 0.3.0-rc.1 上通过：隔离宿主注册 19 个工具和 3 个技能并完成系统提示装配；旧 peer 清单与 rc.0/0.3.0/0.3.1-rc.1 被拒绝的边界均有断言。桌面用户可用 `ensp_status` 核实本次会话实际加载的构建。 [部署手册](DEPLOYMENT.zh-CN.md)
 - 21 台设备、29 条链路的样本从 172 处静态冲突降至 0 处，写盘回读和当次视口截图均已核对。园区业务总验收仍为 **FAIL**。[已知问题](KNOWN-ISSUES.zh-CN.md)
 
 ## 提交前检查
@@ -58,7 +58,7 @@ git status --short --branch
 npm pack --ignore-scripts
 ```
 
-1.1.6 对应文件为 `dsh-ensp-fusion-1.1.6.tgz`。上述命令在当前目录生成安装包，可在 DSH 插件管理中选择该文件。本地绘图回归留存的候选位于 `test-results/1.1.6-drawing/dsh-ensp-fusion-1.1.6.tgz`。安装后按[部署手册](DEPLOYMENT.zh-CN.md)核对实际加载版本。
+1.1.7 对应文件为 `dsh-ensp-fusion-1.1.7.tgz`。上述命令在当前目录生成安装包，可在 DSH 插件管理中选择该文件。安装后按[部署手册](DEPLOYMENT.zh-CN.md)核对实际加载版本。
 
 如需单独创建 GitHub Release，应使用新的版本标签、经过核对的提交及对应包，保留既有 `v1.1.0` 标签；发布正文采用本版说明，并标记预发布/实验性质。软件测试通过和园区业务 FAIL 需同时呈现，不能宣称全部设备缺陷修复或最大容量认证通过。源码推送不替代 Release 或 npm 发布操作。
 

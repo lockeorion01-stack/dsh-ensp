@@ -19,7 +19,7 @@
 |---|---|---|
 | 工作区 | 独立实验工作区 dsh-ensp-test | 实验产物与脚本放在实验工作区，部署时使用各自的目录 |
 | eNSP | 1.2.0.500 | 主窗口可最小化；console 操作不依赖窗口前置 |
-| dsh-ensp-fusion | 1.1.6 | 以本次状态工具返回的构建信息为准 |
+| dsh-ensp-fusion | 1.1.7 | 以本次状态工具返回的构建信息为准 |
 | 拓扑 | lab/validation-20261121-201439/project-copy/h0engrui-expanded.topo | 本次诊断使用的拓扑副本 |
 | 观测点 | SW-CORE-01（S5700 / VRP 5.110） | ping 到 10.20.30.2 与 10.20.91.2 |
 | 资源设备 | FW-01、FW-02、FW-CW-01（USG） | 每 5 分钟采集 CPU、内存、会话表 |

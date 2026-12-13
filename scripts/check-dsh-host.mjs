@@ -21,19 +21,20 @@ function option(name) {
 async function verify(modules) {
   const pluginRoot = resolve(option('--plugin-root') ?? root)
   const host = name => import(pathToFileURL(join(modules, '@deepseek-ai', name, 'lib/index.js')).href)
-  const [{ Context }, boot, { ToolsService }, { default: SystemPrompt }, { SkillRegistry }, { NativeToolExecutor }] = await Promise.all([
-    host('cordis'), host('dsh-app-boot'), host('dsh-tools'), host('dsh-system-prompt'), host('dsh-skill'), host('dsh-tool-executor-native'),
+  const [{ Context }, boot, { ToolsService }, { default: SystemPrompt }, { SkillRegistry }, { NativeToolRegistry }, { SessionDataService }, { default: SessionProjectionRegistry }] = await Promise.all([
+    host('cordis'), host('dsh-app-boot'), host('dsh-tools'), host('dsh-system-prompt'), host('dsh-skill'), host('dsh-tool-registry-native'),
+    host('dsh-session-data'), host('dsh-session-projection'),
   ])
   const manifest = JSON.parse(await readFile(join(pluginRoot, 'package.json'), 'utf8'))
   const runtime = boot.getDshRuntimeVersion()
   assert.equal(boot.evaluatePluginCompatibility(manifest, {}, runtime), undefined, 'manifest must pass without a version exemption')
-  const compatibility = ['0.2.2-rc.1', '0.2.2-rc.3', '0.2.2-rc.5', '0.2.2-rc.2', '0.2.2-rc.4', '0.2.2-rc.6', '0.2.2', '0.2.3-rc.1', '0.0.1-rc.1'].map(version => {
+  const compatibility = ['0.3.0-rc.1', '0.2.2-rc.1', '0.2.2-rc.3', '0.2.2-rc.5', '0.2.2', '0.3.0-rc.0', '0.3.0', '0.3.1-rc.1', '0.0.1-rc.1'].map(version => {
     const compatible = boot.evaluatePluginCompatibility(manifest, {}, version) === undefined
-    assert.equal(compatible, ['0.2.2-rc.1', '0.2.2-rc.3', '0.2.2-rc.5'].includes(version), `compatibility boundary: ${version}`)
+    assert.equal(compatible, version === '0.3.0-rc.1', `compatibility boundary: ${version}`)
     return { runtime: version, compatible }
   })
   const previous = { ...manifest, version: '1.1.2', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.2.2-rc.1' } }
-  assert.ok(boot.evaluatePluginCompatibility(previous, {}, '0.2.2-rc.3'), 'the rc.1-only manifest must be rejected on rc.3')
+  assert.ok(boot.evaluatePluginCompatibility(previous, {}, '0.3.0-rc.1'), 'the 0.2.2-rc.1-only manifest must be rejected on 0.3.0-rc.1')
   const old = { ...manifest, version: '1.1.0', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.0.1-rc.1' } }
   assert.deepEqual(boot.evaluatePluginCompatibility(old, {}, runtime)?.requirements, { '@deepseek-ai/dsh-tools': '0.0.1-rc.1' })
   const cwd = await mkdtemp(join(tmpdir(), 'ensp-actual-host-'))
@@ -45,14 +46,17 @@ async function verify(modules) {
     const resolution = await boot.createRuntimeResolution({ installAnchor: join(modules, '..', 'package.json') })
     fibers.push(await ctx.plugin(boot.PluginPackages, { resolution }))
     const plugin = await import(pathToFileURL(join(pluginRoot, 'index.js')).href)
+    // 0.3.0-rc.1 wires ToolsService through SystemPrompt → SessionProjectionRegistry → SessionDataService.
+    fibers.push(await ctx.plugin(SessionDataService))
+    fibers.push(await ctx.plugin(SessionProjectionRegistry, {}))
     fibers.push(await ctx.plugin(SystemPrompt, {}))
     fibers.push(await ctx.plugin(ToolsService))
     fibers.push(await ctx.plugin(SkillRegistry, {}))
     const mounted = await ctx.plugin(plugin, plugin.Config({}))
     fibers.push(mounted)
-    const disposeExecutor = ctx.tools.setExecutor(new NativeToolExecutor(ctx))
+    const disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
     try {
-      assert.equal(ctx.tools.definitions().length, 19)
+      assert.equal(ctx.tools.getAll().length, 19)
       const skills = await ctx.skills.list({ cwd })
       assert.deepEqual(skills.map(s => s.name).sort(), ['ensp-automation', 'ensp-fusion', 'ensp-topology-drawing'])
       for (const skill of skills) assert.ok((await ctx.skills.get(skill.name, { cwd })).content)
@@ -125,7 +129,7 @@ async function verify(modules) {
       assert.equal(invalidGui.isError, true)
       const guiError = JSON.parse(invalidGui.content[0].text)
       assert.equal(guiError.execution.may_have_applied, false)
-      // Actual executor and plugin, talking only to this isolated loopback peer.
+      // Actual root registry and plugin, talking only to this isolated loopback peer.
       const cancel = new AbortController(), sockets = new Set(), sent = []
       const peer = createServer(socket => {
         sockets.add(socket); socket.on('error', () => {}); socket.on('close', () => sockets.delete(socket))
@@ -148,16 +152,16 @@ async function verify(modules) {
         assert.deepEqual(sent, ['', 'display version'])
       } finally { for (const socket of sockets) socket.destroy(); await new Promise(resolve => peer.close(resolve)) }
       await mounted.dispose()
-      assert.equal(ctx.tools.definitions().length, 0)
+      assert.equal(ctx.tools.getAll().length, 0)
       assert.equal((await ctx.skills.list({ cwd })).length, 0)
       assert.ok(!(await ctx.systemPrompt.assemble()).sections.some(s => s.name === 'ensp:automation'))
       return {
         ok: true, version: manifest.version, pluginRoot, runtime, compatibility,
-        checks: ['host compatibility without exemptions', 'verified prerelease compatibility boundaries', 'old manifests rejected', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native executor scenario/build/topology calls', 'native executor offline VRP lookup', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native executor cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
+        checks: ['host compatibility without exemptions', 'verified 0.3.0-rc.1 compatibility boundary', 'old manifests rejected', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native root registry scenario/build/topology calls', 'native root registry offline VRP lookup', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native root registry cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
         evidence_export_verified: { exact_operation_id: true, exact_call_id: true, failure_body_preserved: true, operation_id_in_outer_error: true },
         limits: ['Isolated host services; does not open or modify a user profile.', 'Does not call a model, open eNSP, or certify device business.'],
       }
-    } finally { disposeExecutor() }
+    } finally { if (typeof disposeRoot === 'function') disposeRoot(); else disposeRoot?.dispose?.() }
   } finally {
     for (const fiber of fibers.reverse()) await fiber.dispose()
     await rm(cwd, { recursive: true, force: true })

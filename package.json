@@ -1,6 +1,6 @@
 {
   "name": "dsh-ensp-fusion",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "type": "module",
   "description": "Huawei eNSP automation for DSH, MCP and CLI: topology, device configuration, convergence checks, project checkpoints and redacted evidence reports",
   "icon": "./icon.svg",
@@ -66,10 +66,12 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1 || 0.2.2-rc.3 || 0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "3.19.0"
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "~3.20.0"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.3"
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1"
   }
 }

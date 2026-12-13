@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolsService } from '@deepseek-ai/dsh-tools'
-import { ToolExecutionPipeline, executeToolBatch } from '@deepseek-ai/dsh-tools/pipeline'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { SessionDataService } from '@deepseek-ai/dsh-session-data'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { VrpSession } from '../lib/cli.js'
 import { createMcpServer } from '../mcp/server.js'
@@ -16,15 +18,20 @@ test('diagnostic branches survive the real DSH lossless JSON and output boundary
   const cwd = await mkdtemp(join(tmpdir(), 'ensp-diagnose-contract-'))
   t.after(() => rm(cwd, { recursive: true, force: true }))
   const ctx = new Context()
+  const data = await ctx.plugin(SessionDataService)
+  const projections = await ctx.plugin(SessionProjectionRegistry, {})
   const prompt = await ctx.plugin(SystemPrompt, {})
   const registry = await ctx.plugin(ToolsService)
   ctx.provide('skills', { register() {} })
+  const disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
   const mounted = await ctx.plugin(plugin, plugin.Config({ diagnosticLogging: false }))
-  t.after(async () => { await mounted.dispose(); await registry.dispose(); await prompt.dispose() })
-  const pipeline = new ToolExecutionPipeline(ctx)
-  ctx.tools.setExecutor({
-    describe: tools => ({ schemas: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) }),
-    execute: input => executeToolBatch(input, pipeline, () => 1),
+  t.after(async () => {
+    await mounted.dispose()
+    if (typeof disposeRoot === 'function') disposeRoot(); else disposeRoot?.dispose?.()
+    await registry.dispose()
+    await prompt.dispose()
+    await projections.dispose()
+    await data.dispose()
   })
   await writeFile(join(cwd, 'campus.topo'), '<topo><dev id="sw" name="SW1" model="S5700" com_port="8101"/></topo>')
   await mkdir(join(cwd, 'Log'))

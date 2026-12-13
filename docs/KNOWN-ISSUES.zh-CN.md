@@ -50,4 +50,4 @@ Windows Application 事件确认主界面、PCServer/UDP 插件及 VBoxServer/CO
 - ensp_project 检查点是配置资产备份，不含 VM 磁盘；内嵌 ZIP 最新载荷不等于挂载配置。GUI 投递或保存框消失不等于工程加载/保存完成。
 - ensp_logexport 会展开嵌套 JSON 字符串，结构可能改变；原始输入日志无法由插件撤回。连续 Zstandard 需要 Node 22.15+，不支持时明确失败。
 
-USG历史通过范围、现场证据边界及恢复结果见[验收摘要](TOTAL-ACCEPTANCE.zh-CN.md)。当前升级见 [1.1.6 说明](releases/1.1.6.zh-CN.md)，历史兼容修复见[1.1.1说明](releases/1.1.1.zh-CN.md)。
+USG历史通过范围、现场证据边界及恢复结果见[验收摘要](TOTAL-ACCEPTANCE.zh-CN.md)。当前升级（DSH 0.3.0-rc.1）见 [1.1.7 说明](releases/1.1.7.zh-CN.md)，界面绘制修复见 [1.1.6 说明](releases/1.1.6.zh-CN.md)，历史兼容修复见[1.1.1说明](releases/1.1.1.zh-CN.md)。

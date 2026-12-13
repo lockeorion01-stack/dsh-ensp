@@ -79,11 +79,11 @@ npm 包尚未发布（GitHub 侧为预发布 Release）；部署请使用完整�
 
 MCP入口没有--timeout或--ensp-executable参数，不能把DSH字段直接作为命令行选项。GUI批次可使用工具timeout_ms；配置API另有timeoutMs。
 
-1.1.6 的 MCP 服务初始化后应列出 19 个工具。可读取 `ensp://workspace` 和 `ensp://topology/current`。后者保存最近一次成功调用 `ensp_topo` 的 `list` 动作时读取的磁盘快照。修改拓扑后可再次调用 `list` 刷新。
+1.1.7 的 MCP 服务初始化后应列出 19 个工具。可读取 `ensp://workspace` 和 `ensp://topology/current`。后者保存最近一次成功调用 `ensp_topo` 的 `list` 动作时读取的磁盘快照。修改拓扑后可再次调用 `list` 刷新。
 
 ## 4. DSH接入
 
-1.1.6 的 DSH 依赖声明支持 **0.2.2-rc.1、rc.3 和 rc.5**。锁文件使用 rc.3 SDK，rc.5 隔离宿主实测注册了 19 个工具和 3 个技能。安装候选包时，在目标 profile 的插件管理中选择 `dsh-ensp-fusion-1.1.6.tgz`，按宿主提示重载，再调用 `ensp_status` 核对 `build.version`、`build.root` 和 `build.fingerprint`。下方 `link:` 配置供直接从源码加载的用户使用。
+1.1.7 的 DSH 依赖声明只接受 **0.3.0-rc.1**（`@deepseek-ai/dsh-tools@0.3.0-rc.1` + `@deepseek-ai/schemastery@~3.20.0`）。0.2.2 系列与其他 0.3.x 版本会被宿主门禁拒绝，`npm run check:dsh` 已断言该边界。0.3.0-rc.1 的隔离宿主实测注册了 19 个工具和 3 个技能，并完成系统提示装配；宿主服务链为 `sessionData → sessionProjections → systemPrompt → tools`，本地 `npm test` 也按该链挂载。安装候选包时，在目标 profile 的插件管理中选择 `dsh-ensp-fusion-1.1.7.tgz`，按宿主提示重载，再调用 `ensp_status` 核对 `build.version`、`build.root` 和 `build.fingerprint`。下方 `link:` 配置供直接从源码加载的用户使用。
 
 在现有profile合并下列片段，保留其他依赖和bundle：
 
@@ -171,7 +171,7 @@ GUI依赖已解锁的交互桌面。锁屏、断开的远程会话、模态窗�
 | --- | --- |
 | ERR_MODULE_NOT_FOUND | 源码根目录按锁文件npm ci，检查peer依赖，不只复制入口 |
 | ENOENT，打开旧 local-plugins 路径的 index.js 失败 | 检查实际目录是否为空或多嵌套 package/；从已验证包恢复完整副本。安装来源/真实目录变化时保留旧路径，正常退出并完整重启 DSH，核对运行中 build.root 与 fingerprint；不能直接归因于兼容性或包损坏 |
-| 旧插件与 DSH rc.1/rc.3 不兼容 | 安装 1.1.6 候选包，重载目标 profile，再核对加载版本、路径和构建指纹 |
+| 旧插件与 DSH 0.3.0-rc.1 不兼容（peer 门禁拒绝） | 安装 1.1.7 候选包，重载目标 profile，再核对加载版本、路径和构建指纹 |
 | node找不到/版本不符 | 检查客户端PATH，必要时用node.exe绝对路径 |
 | Python导入失败 | 用实际配置解释器执行-m pip和import测试 |
 | 桥失败/1223 | 检查解释器、权限和是否拒绝UAC |
@@ -199,5 +199,4 @@ GUI依赖已解锁的交互桌面。锁屏、断开的远程会话、模态窗�
 不能用上游或其他实验的结果替代当前部署验收。验收结果应在独立工作区留档，不将运行现场写入插件文档。
 
 check:plugin在源码目录运行，报告默认写系统临时目录的dsh-ensp-fusion/plugin-check.json，可用ENSP_CHECK_OUTPUT指定。test:package使用离线安装，需已有npm缓存。分发前检查配置、截图和日志中的凭据并脱敏；不把实验设备数据加入插件安装包，保留来源许可证。
-
 

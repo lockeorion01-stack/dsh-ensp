@@ -2,6 +2,14 @@
 
 本文件记录插件本身的功能、行为和兼容性变更。设备实验结果单独列出，不能将软件测试通过解释为园区建设通过。
 
+## 1.1.7 候选 — 2026-12-13（DSH 0.3.0-rc.1 兼容）
+
+- 依赖声明对齐宿主 0.3.0-rc.1：`@deepseek-ai/dsh-tools` 由 `0.2.2-rc.1 || rc.3 || rc.5` 收紧为 `0.3.0-rc.1`，`@deepseek-ai/schemastery` 由 `3.19.0` 升至 `~3.20.0`；开发依赖新增 `@deepseek-ai/dsh-session-data`、`@deepseek-ai/dsh-session-projection`（同为 0.3.0-rc.1），锁文件重算。
+- 原生执行迁移：`@deepseek-ai/dsh-tool-executor-native` 在 0.3.0-rc.1 已不存在，改由 `@deepseek-ai/dsh-tool-registry-native` 的 `NativeToolRegistry` 承担，插件通过 `ctx.tools.setRoot(...)` 挂接；`ToolsService` 的 `setExecutor`、`definitions()` 已移除，适配为 `register()` + `getAll()` + `execute()`。
+- 宿主服务链补全：`ToolsService` 依赖 `systemPrompt`，后者依赖 `sessionProjections`，再依赖 `sessionData`。`npm test` 与 `npm run check:dsh` 均按该链挂载，否则插件在 cordis 4.2 下停在 PENDING。
+- 兼容边界断言更新：0.3.0-rc.1 通过且无需版本豁免；0.2.2-rc.1/rc.3/rc.5/0.2.2、0.3.0-rc.0、0.3.0、0.3.1-rc.1、0.0.1-rc.1 全部拒绝。
+- 验证：`npm run check:dsh` 在已安装 0.3.0-rc.1 隔离宿主通过 15 项检查（19 工具、3 技能、系统提示装配、原生根注册表调用、错误与取消证据、卸载清理）；未重新验收设备业务，园区总验收仍为 FAIL。
+
 ## 未发布 — 2026-12-02
 
 - GUI 桥的 job 和常驻模式共用整批互斥。常驻模式通过独立通道取消和查询整批任务，已确认停止的任务释放活动名额。
