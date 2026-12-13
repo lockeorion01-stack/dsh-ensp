@@ -12,7 +12,7 @@
 
 > **配套实战案例**：[dsh-ensp-fusion-cases](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases) 提供园区网实战与 OSPF 单区域案例、配置清单和验收计划。首次使用先完成[快速开始](#快速开始)，再按[实战案例与关联仓库](#实战案例与关联仓库)选择实验。
 
-当前源码候选 **1.1.7**，支持 DSH 0.3.0-rc.1。本轮对齐宿主 0.3.0-rc.1 的 `dsh-tool-registry-native` 原生根注册表与 `sessionData → sessionProjections → systemPrompt → tools` 服务链，旧 peer 声明在宿主门禁前会被拒绝。批量 CLI 继承视图及保存选项，日志可按原始 ID 选择后脱敏。绘图技能通过 ensp_topo 离线检查和修正标签重叠，输出可编辑的拓扑副本。[1.1.7 更新说明](docs/releases/1.1.7.zh-CN.md)
+当前源码候选 **1.1.7**，支持 DSH 0.3.0-rc.1。本轮对齐宿主 0.3.0-rc.1 的 `dsh-tool-registry-native` 原生根注册表与 `sessionData → sessionProjections → systemPrompt → tools` 服务链，旧 peer 声明在宿主门禁前会被拒绝。批量 CLI 继承视图及保存选项，日志可按原始 ID 选择后脱敏。绘图技能通过 ensp_topo 离线检查和修正标签重叠，输出可编辑的拓扑副本。预发布包见 [v1.1.7 Release](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.7)，[1.1.7 更新说明](docs/releases/1.1.7.zh-CN.md)。
 
 候选包含 [M1 失败判定与崩溃取证](docs/M1-IMPLEMENTATION.zh-CN.md)和 [M2 取消与统一截止时间](docs/M2-IMPLEMENTATION.zh-CN.md)。取消后可查看动作是否已停止，再决定如何恢复。
 

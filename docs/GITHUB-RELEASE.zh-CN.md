@@ -60,6 +60,8 @@ npm pack --ignore-scripts
 
 1.1.7 对应文件为 `dsh-ensp-fusion-1.1.7.tgz`。上述命令在当前目录生成安装包，可在 DSH 插件管理中选择该文件。安装后按[部署手册](DEPLOYMENT.zh-CN.md)核对实际加载版本。
 
+已发布的 1.1.7 预发布：<https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.7>，附件 `dsh-ensp-fusion-1.1.7.tgz`（443,321 字节，SHA256 `acec9a3c037bb1cc4d6c988e52b070ae1a44686421876ae9bfdd8cf90956f61e`）。重新打包后哈希会变，需以实际文件为准并同步更新本节。
+
 如需单独创建 GitHub Release，应使用新的版本标签、经过核对的提交及对应包，保留既有 `v1.1.0` 标签；发布正文采用本版说明，并标记预发布/实验性质。软件测试通过和园区业务 FAIL 需同时呈现，不能宣称全部设备缺陷修复或最大容量认证通过。源码推送不替代 Release 或 npm 发布操作。
 
 ## 检查范围
