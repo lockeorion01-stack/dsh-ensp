@@ -1,11 +1,11 @@
 # GitHub 提交与分发指南
 
-当前源码候选为 **1.1.7**。DSH 兼容声明只覆盖 0.3.0-rc.1。源码推送、创建 GitHub Release 和发布 npm 包分别执行。
+当前版本为 **1.1.8**。源码推送、创建 GitHub Release 和发布 npm 包分别执行。两处发布使用同一个经过测试的压缩包。
 
 ## 发布说明应包含的内容
 
-- 1.1.7 对齐 DSH 0.3.0-rc.1：原生工具执行改由 `@deepseek-ai/dsh-tool-registry-native` 的 `NativeToolRegistry` 提供，服务链补 `sessionData`、`sessionProjections`，`dsh-tools` 与 `schemastery` 精确版本随之更新。[版本说明](releases/1.1.7.zh-CN.md)
-- 宿主版本检查与 `npm test` 已在 0.3.0-rc.1 上通过：隔离宿主注册 19 个工具和 3 个技能并完成系统提示装配；旧 peer 清单与 rc.0/0.3.0/0.3.1-rc.1 被拒绝的边界均有断言。桌面用户可用 `ensp_status` 核实本次会话实际加载的构建。 [部署手册](DEPLOYMENT.zh-CN.md)
+- [1.1.8](releases/1.1.8.zh-CN.md) 支持 DSH `0.3.0-rc.1` 至 `0.3.0-rc.5` 及实验性的 `0.4.0-alpha.1`。1.1.7 的单版本声明会阻止新版宿主加载插件。
+- 六个版本的官方服务模块各通过 17 项隔离检查。另用本机 `0.3.0-rc.4` 桌面宿主核验 19 个工具、3 个技能和系统提示。桌面用户可用 `ensp_status` 核实本次会话实际加载的构建。见[部署手册](DEPLOYMENT.zh-CN.md)。
 - 21 台设备、29 条链路的样本从 172 处静态冲突降至 0 处，写盘回读和当次视口截图均已核对。园区业务总验收仍为 **FAIL**。[已知问题](KNOWN-ISSUES.zh-CN.md)
 
 ## 提交前检查
@@ -18,12 +18,13 @@ git diff --stat
 npm test
 npm run check:plugin
 npm run check:dsh
+npm run check:dsh:matrix
 npm run test:package
 npm run check:release
 git diff --check
 ```
 
-`check:dsh` 使用已安装的目标 DSH 桌面版进行隔离检查。`test:package` 使用 tar 和 npm 锁文件，离线验证可使用 `-- --offline` 和已预热的缓存。完整桌面模型会话及园区业务需独立验收。
+`check:dsh` 使用已安装的 DSH 桌面版。`check:dsh:matrix` 在 Node 24 下验证各版本的服务模块，`test:package` 同时验证用户安装与源码锁文件安装。后两项可在缓存完整时追加 `-- --offline`。完整桌面模型会话及园区业务需独立验收。
 
 审阅已跟踪差异和未跟踪文件。`git diff --stat` 不包含新增未跟踪文件，不能单凭统计决定暂存范围。认证计划、设备运行配置、原始报告及抓包、磁盘镜像、宿主配置、`.env` 和 `*.local.*` 留在本地。通用示例、脱敏最小夹具及许可证随项目保留。
 
@@ -58,11 +59,15 @@ git status --short --branch
 npm pack --ignore-scripts
 ```
 
-1.1.7 对应文件为 `dsh-ensp-fusion-1.1.7.tgz`。上述命令在当前目录生成安装包，可在 DSH 插件管理中选择该文件。安装后按[部署手册](DEPLOYMENT.zh-CN.md)核对实际加载版本。
+1.1.8 对应文件为 `dsh-ensp-fusion-1.1.8.tgz`。用 `Get-FileHash -Algorithm SHA256 .\dsh-ensp-fusion-1.1.8.tgz` 计算摘要并写入 Release 正文，安装后按[部署手册](DEPLOYMENT.zh-CN.md)核对实际加载版本。
 
-已发布的 1.1.7 预发布：<https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.7>，附件 `dsh-ensp-fusion-1.1.7.tgz`（443,321 字节，SHA256 `acec9a3c037bb1cc4d6c988e52b070ae1a44686421876ae9bfdd8cf90956f61e`）。重新打包后哈希会变，需以实际文件为准并同步更新本节。
+已有的 [1.1.7 预发布](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.7) 仅支持 DSH `0.3.0-rc.1`。附件 `dsh-ensp-fusion-1.1.7.tgz` 为 443,321 字节，SHA256 为 `acec9a3c037bb1cc4d6c988e52b070ae1a44686421876ae9bfdd8cf90956f61e`。
 
-如需单独创建 GitHub Release，应使用新的版本标签、经过核对的提交及对应包，保留既有 `v1.1.0` 标签；发布正文采用本版说明，并标记预发布/实验性质。软件测试通过和园区业务 FAIL 需同时呈现，不能宣称全部设备缺陷修复或最大容量认证通过。源码推送不替代 Release 或 npm 发布操作。
+GitHub Release 使用新的版本标签、经过核对的提交及对应包，保留既有标签。发布正文采用本版说明，并标记预发布或实验性质。软件测试通过和园区业务 FAIL 需同时呈现。
+
+## npm 发布核验
+
+发布前核对 npm 账号和目标版本，执行 `npm publish .\dsh-ensp-fusion-1.1.8.tgz --access public --dry-run`。正式发布时只提交已核验的同一文件。已存在的版本不能覆盖。用 `npm view dsh-ensp-fusion@1.1.8 dist.integrity` 对照本地包的 SHA512 完整性值，再从空目录安装并验证 CLI、MCP 和工具数量。
 
 ## 检查范围
 

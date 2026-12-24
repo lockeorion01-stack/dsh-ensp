@@ -1,6 +1,6 @@
 {
   "name": "dsh-ensp-fusion",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "type": "module",
   "description": "Huawei eNSP automation for DSH, MCP and CLI: topology, device configuration, convergence checks, project checkpoints and redacted evidence reports",
   "icon": "./icon.svg",
@@ -9,6 +9,11 @@
     "type": "git",
     "url": "git+https://github.com/lockeorion01-stack/dsh-ensp.git"
   },
+  "homepage": "https://github.com/lockeorion01-stack/dsh-ensp#readme",
+  "bugs": {
+    "url": "https://github.com/lockeorion01-stack/dsh-ensp/issues"
+  },
+  "keywords": ["dsh", "deepseek-harness", "ensp", "huawei", "vrp", "mcp", "network-lab"],
   "exports": {
     ".": "./index.js",
     "./mcp": "./mcp/server.js",
@@ -59,6 +64,7 @@
     "test:package": "node scripts/verify-package.mjs",
     "check:plugin": "node scripts/check-plugin.mjs",
     "check:dsh": "node scripts/check-dsh-host.mjs",
+    "check:dsh:matrix": "node scripts/check-dsh-matrix.mjs",
     "audit:sources": "node scripts/audit-sources.mjs",
     "check:release": "node scripts/check-release.mjs"
   },
@@ -66,12 +72,12 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
-    "@deepseek-ai/schemastery": "~3.20.0"
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4 || 0.3.0-rc.5 || 0.4.0-alpha.1",
+    "@deepseek-ai/schemastery": "~3.20.0 || 3.20.2-alpha.3"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4"
   }
 }

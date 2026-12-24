@@ -7,6 +7,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
+import { supportedDshVersions } from './dsh-versions.mjs'
+import { createContentManifest, checkInstalled } from '../lib/installation-integrity.js'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const manifest=JSON.parse(await readFile(join(root,'package.json'),'utf8'))
 const npm=process.platform==='win32'?'npm.cmd':'npm'
@@ -75,6 +77,10 @@ try{
   run('tar',['-xf',join(temp,metadata.filename),'-C',temp],temp)
   const pkg=join(temp,'package')
   const packedPaths=new Set(metadata.files.map(file=>file.path))
+  const sourceManifest=await createContentManifest(root)
+  assert.deepEqual(new Set(sourceManifest.files.map(file=>file.path)),packedPaths,'install manifest must match npm pack')
+  const verification=await checkInstalled({manifest:sourceManifest,installedRoot:pkg})
+  assert.equal(verification.ok,true,JSON.stringify(verification.differences))
   function packedPath(path){
     assert.equal(typeof path,'string','package target must be a string')
     assert.ok(path.length&&!/[\\\0]/u.test(path),'package target must be a relative forward-slash path')
@@ -107,6 +113,16 @@ try{
   assert.equal(scenarioPlan.dry_run,true)
   assert.equal(scenarioPlan.devices.length,3)
   assert.ok(scenarioPlan.devices.every(device=>device.save===false))
+  // A registry consumer has neither the checkout's devDependencies nor its lockfile.
+  const consumer=join(temp,'consumer')
+  await mkdir(consumer)
+  await writeFile(join(consumer,'package.json'),JSON.stringify({name:'ensp-consumer',private:true}))
+  run(npm,['install','--omit=dev','--ignore-scripts','--no-audit','--no-fund',...(offline?['--offline']:[]),'file:../'+metadata.filename],consumer)
+  const installed=join(consumer,'node_modules',manifest.name)
+  const sdk=JSON.parse(await readFile(join(consumer,'node_modules/@deepseek-ai/dsh-tools/package.json'),'utf8'))
+  assert.ok(supportedDshVersions.includes(sdk.version),`unverified consumer SDK: ${sdk.version}`)
+  assert.equal(run(process.execPath,[join(installed,manifest.bin['ensp-fusion-mcp']),'--version'],consumer).trim(),manifest.version)
+  assert.equal(JSON.parse(run(process.execPath,[join(installed,manifest.bin['ensp-fusion']),'tools'],consumer)).length,19)
   await writeFile(join(pkg,'package-lock.json'),await readFile(resolve(root,'package-lock.json')))
   run(npm,['ci','--ignore-scripts','--no-audit',...(offline?['--offline']:[])],pkg)
   const tools=JSON.parse(run(process.execPath,[join(pkg,'bin/ensp-fusion.mjs'),'tools'],temp));assert.equal(tools.length,19)
@@ -134,5 +150,5 @@ try{
   const packagedRecovery=JSON.parse(run(process.execPath,['--input-type=module','-e',`import {recoverAcceptance} from ${JSON.stringify(new URL('lib/acceptance-recovery.js',pathToFileURL(pkg+'/')).href)};console.log(JSON.stringify({available:typeof recoverAcceptance==='function'}))`],temp))
   assert.equal(packagedRecovery.available,true)
   await verifyMcpStdio(pkg, join(temp, 'lab'), cliRef)
-  console.log(JSON.stringify({ok:true,offline,files:metadata.files.length,hashVerifiedFiles:metadata.files.length,entrypoints:entrypoints.length,packedBytes:metadata.size,unpackedBytes:metadata.unpackedSize,toolCount:tools.length,checks:['licenses and release documentation','unpacked file sizes and source SHA256','all exports, CLI and bundle entrypoints present and nonempty','locked clean install','CLI external cwd','topology generation','packaged acceptance runner','packaged business evidence assessment','packaged interrupted recovery module','native Client Ethernet and DNS','doctor help','MCP stdio handshake, tool discovery and structured topology result','packaged offline VRP lookup through CLI and MCP']},null,2))
+  console.log(JSON.stringify({ok:true,offline,files:metadata.files.length,hashVerifiedFiles:metadata.files.length,entrypoints:entrypoints.length,packedBytes:metadata.size,unpackedBytes:metadata.unpackedSize,toolCount:tools.length,consumerSdk:sdk.version,checks:['licenses and release documentation','unpacked file sizes and source SHA256','all exports, CLI and bundle entrypoints present and nonempty','consumer install without dev dependencies or lockfile','locked clean install','CLI external cwd','topology generation','packaged acceptance runner','packaged business evidence assessment','packaged interrupted recovery module','native Client Ethernet and DNS','doctor help','MCP stdio handshake, tool discovery and structured topology result','packaged offline VRP lookup through CLI and MCP']},null,2))
 }finally{await rm(temp,{recursive:true,force:true})}

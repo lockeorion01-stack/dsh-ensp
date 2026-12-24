@@ -14,12 +14,23 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { Bridge } from '../lib/bridge-client.js'
 import { instrumentTool } from '../lib/operation-context.js'
 import * as plugin from '../index.js'
+import { supportedDshVersions } from '../scripts/dsh-versions.mjs'
+
+test('DSH peers cover only verified hosts and the development SDK stays in sync', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], supportedDshVersions.join(' || '))
+  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'], '~3.20.0 || 3.20.2-alpha.3')
+  // engines.dsh would override peer matching in the host.
+  assert.equal(manifest.engines.dsh, undefined)
+  const expected = manifest.devDependencies['@deepseek-ai/dsh-tools']
+  assert.ok(supportedDshVersions.includes(expected), `unverified SDK: ${expected}`)
+  for (const name of ['dsh-tools', 'dsh-session-data', 'dsh-session-projection', 'dsh-system-prompt']) {
+    const url = new URL(`../node_modules/@deepseek-ai/${name}/package.json`, import.meta.url)
+    assert.equal(JSON.parse(await readFile(url, 'utf8')).version, expected, name)
+  }
+})
 
 test('target DSH SDK registers, dispatches, validates and unloads the plugin', async t => {
-  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-  const sdk = JSON.parse(await readFile(new URL('../node_modules/@deepseek-ai/dsh-tools/package.json', import.meta.url), 'utf8'))
-  assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], '0.3.0-rc.1')
-  assert.equal(sdk.version, '0.3.0-rc.1', `unverified SDK: ${sdk.version}`)
   const cwd = await mkdtemp(join(tmpdir(), 'ensp-dsh-sdk-'))
   t.after(() => rm(cwd, { recursive: true, force: true }))
   const ctx = new Context()

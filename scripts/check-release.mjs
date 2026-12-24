@@ -7,7 +7,8 @@ const root=fileURLToPath(new URL('../',import.meta.url))
 const findings=[]
 const issue=(file,reason)=>findings.push({file,reason})
 function run(command,args,input){
- const r=spawnSync(command,args,{cwd:root,encoding:'utf8',input,windowsHide:true,maxBuffer:8*1024*1024,shell:process.platform==='win32'&&command==='npm.cmd'})
+ const npmEntry=(command==='npm'||command==='npm.cmd')&&process.env.npm_execpath
+ const r=spawnSync(npmEntry?process.execPath:command,npmEntry?[npmEntry,...args]:args,{cwd:root,encoding:'utf8',input,windowsHide:true,maxBuffer:8*1024*1024,shell:!npmEntry&&process.platform==='win32'&&command==='npm.cmd'})
  if(r.error||r.status!==0)throw Error(command+' check failed: '+(r.error?.message??r.stderr.trim()))
  return r.stdout
 }

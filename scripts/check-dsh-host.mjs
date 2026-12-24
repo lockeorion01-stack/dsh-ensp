@@ -1,13 +1,15 @@
 // Use the installed desktop host's own compatibility gate and services in a
-// separate Electron-as-Node process. No profile, model, device or GUI is opened.
+// separate Electron-as-Node process. Only a disposable test profile is loaded.
 import assert from 'node:assert/strict'
-import { readFile, writeFile, mkdtemp, mkdir, rm, access } from 'node:fs/promises'
+import { readFile, writeFile, mkdtemp, mkdir, rm, access, realpath, symlink } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
+import { supportedDshVersions, unsupportedDshVersions } from './dsh-versions.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
@@ -27,32 +29,59 @@ async function verify(modules) {
   ])
   const manifest = JSON.parse(await readFile(join(pluginRoot, 'package.json'), 'utf8'))
   const runtime = boot.getDshRuntimeVersion()
+  assert.equal(manifest.name, 'dsh-ensp-fusion')
   assert.equal(boot.evaluatePluginCompatibility(manifest, {}, runtime), undefined, 'manifest must pass without a version exemption')
-  const compatibility = ['0.3.0-rc.1', '0.2.2-rc.1', '0.2.2-rc.3', '0.2.2-rc.5', '0.2.2', '0.3.0-rc.0', '0.3.0', '0.3.1-rc.1', '0.0.1-rc.1'].map(version => {
+  assert.ok(supportedDshVersions.includes(runtime), `unverified host: ${runtime}`)
+  const compatibility = [...supportedDshVersions, ...unsupportedDshVersions].map(version => {
     const compatible = boot.evaluatePluginCompatibility(manifest, {}, version) === undefined
-    assert.equal(compatible, version === '0.3.0-rc.1', `compatibility boundary: ${version}`)
+    assert.equal(compatible, supportedDshVersions.includes(version), `compatibility boundary: ${version}`)
     return { runtime: version, compatible }
   })
-  const previous = { ...manifest, version: '1.1.2', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.2.2-rc.1' } }
-  assert.ok(boot.evaluatePluginCompatibility(previous, {}, '0.3.0-rc.1'), 'the 0.2.2-rc.1-only manifest must be rejected on 0.3.0-rc.1')
+  const previous = { ...manifest, version: '1.1.7', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.3.0-rc.1' } }
+  for (const version of supportedDshVersions) {
+    assert.equal(boot.evaluatePluginCompatibility(previous, {}, version) === undefined, version === '0.3.0-rc.1', `1.1.7 on ${version}`)
+  }
   const old = { ...manifest, version: '1.1.0', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.0.1-rc.1' } }
   assert.deepEqual(boot.evaluatePluginCompatibility(old, {}, runtime)?.requirements, { '@deepseek-ai/dsh-tools': '0.0.1-rc.1' })
   const cwd = await mkdtemp(join(tmpdir(), 'ensp-actual-host-'))
   const ctx = new Context(), fibers = []
   try {
-    // Profile plugins normally resolve SDK peers through the host's public
-    // package-resolution service, rather than physical profile node_modules.
-    // Reproduce that service without mounting the profile or copying host SDKs.
-    const resolution = await boot.createRuntimeResolution({ installAnchor: join(modules, '..', 'package.json') })
+    // Register a real linked bundle so the host resolves declared peers even
+    // when the checkout has a different SDK in its own node_modules.
+    const installAnchor = join(modules, '..', 'package.json')
+    const home = join(cwd, 'dsh-home')
+    const dir = join(home, 'profiles', 'verify')
+    await mkdir(join(dir, 'node_modules'), { recursive: true })
+    await symlink(pluginRoot, join(dir, 'node_modules', manifest.name), process.platform === 'win32' ? 'junction' : 'dir')
+    await writeFile(join(dir, 'package.json'), JSON.stringify({
+      private: true, dependencies: { [manifest.name]: 'link:' + pluginRoot },
+      dsh: { profile: { bundles: [manifest.name] } },
+    }))
+    const profile = boot.loadProfileDirectory('dsh', dir, installAnchor)
+    assert.deepEqual(profile.skippedBundles, [])
+    const layer = profile.layers.find(item => item.packageName === manifest.name)
+    const entries = layer?.patches.flatMap(patch => patch.insert ?? []).filter(entry => entry.name === manifest.name)
+    assert.equal(entries?.length, 1, 'DSH must load the plugin exactly once from its bundle patch')
+    assert.equal(await realpath(layer.packageDir), await realpath(pluginRoot))
+    const resolution = await boot.createRuntimeResolution({ installAnchor, home, profile })
     fibers.push(await ctx.plugin(boot.PluginPackages, { resolution }))
+    const fromPlugin = createRequire(join(pluginRoot, 'index.js'))
+    const peers = {}
+    for (const name of ['dsh-tools', 'schemastery']) {
+      const id = '@deepseek-ai/' + name
+      const resolved = fromPlugin.resolve(id + '/package.json')
+      assert.equal(await realpath(resolved), await realpath(join(modules, id, 'package.json')), `host must provide ${id}`)
+      peers[id] = JSON.parse(await readFile(resolved, 'utf8')).version
+    }
+    assert.equal(peers['@deepseek-ai/dsh-tools'], runtime)
     const plugin = await import(pathToFileURL(join(pluginRoot, 'index.js')).href)
-    // 0.3.0-rc.1 wires ToolsService through SystemPrompt → SessionProjectionRegistry → SessionDataService.
     fibers.push(await ctx.plugin(SessionDataService))
     fibers.push(await ctx.plugin(SessionProjectionRegistry, {}))
     fibers.push(await ctx.plugin(SystemPrompt, {}))
     fibers.push(await ctx.plugin(ToolsService))
     fibers.push(await ctx.plugin(SkillRegistry, {}))
-    const mounted = await ctx.plugin(plugin, plugin.Config({}))
+    assert.equal(entries[0].id, plugin.name)
+    const mounted = await ctx.plugin(plugin, plugin.Config(entries[0].config))
     fibers.push(mounted)
     const disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
     try {
@@ -156,15 +185,15 @@ async function verify(modules) {
       assert.equal((await ctx.skills.list({ cwd })).length, 0)
       assert.ok(!(await ctx.systemPrompt.assemble()).sections.some(s => s.name === 'ensp:automation'))
       return {
-        ok: true, version: manifest.version, pluginRoot, runtime, compatibility,
-        checks: ['host compatibility without exemptions', 'verified 0.3.0-rc.1 compatibility boundary', 'old manifests rejected', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native root registry scenario/build/topology calls', 'native root registry offline VRP lookup', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native root registry cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
+        ok: true, version: manifest.version, pluginRoot, runtime, compatibility, peers,
+        checks: ['host compatibility without exemptions', 'verified DSH compatibility boundaries', 'prior manifest boundaries', 'disposable profile loaded bundle patch', 'SDK peers resolved from host', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native root registry scenario/build/topology calls', 'native root registry offline VRP lookup', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native root registry cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
         evidence_export_verified: { exact_operation_id: true, exact_call_id: true, failure_body_preserved: true, operation_id_in_outer_error: true },
         limits: ['Isolated host services; does not open or modify a user profile.', 'Does not call a model, open eNSP, or certify device business.'],
       }
     } finally { if (typeof disposeRoot === 'function') disposeRoot(); else disposeRoot?.dispose?.() }
   } finally {
-    for (const fiber of fibers.reverse()) await fiber.dispose()
-    await rm(cwd, { recursive: true, force: true })
+    try { for (const fiber of fibers.reverse()) await fiber.dispose() }
+    finally { await rm(cwd, { recursive: true, force: true, maxRetries: 3 }) }
   }
 }
 

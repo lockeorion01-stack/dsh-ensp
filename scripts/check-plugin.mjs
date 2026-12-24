@@ -17,6 +17,13 @@ async function check(name, action) {
   catch(error) { checks.push({name,status:'FAIL',details:error.message}) }
 }
 const pkg = JSON.parse(await readFile(join(root,'package.json'),'utf8'))
+function runNpm(args) {
+  const entry = process.env.npm_execpath
+  const command = entry ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm'
+  return spawnSync(command, entry ? [entry, ...args] : args, {
+    cwd: root, encoding: 'utf8', shell: !entry && process.platform === 'win32', windowsHide: true, timeout: 15000,
+  })
+}
 await check('package entrypoints and lockfile', async () => {
   const lock = JSON.parse(await readFile(join(root,'package-lock.json'),'utf8'))
   assert.equal(lock.name,pkg.name); assert.equal(lock.version,pkg.version)
@@ -57,22 +64,20 @@ await check('MCP tool schemas and local scenario call', async () => {
   return {tools:r.tools.length,scenarios:50}
 })
 await check('installed Node dependencies', async () => {
-  const npm=process.platform==='win32'?'npm.cmd':'npm'
-  const r=spawnSync(npm,['ls','--depth=0','--json'],{cwd:root,encoding:'utf8',shell:process.platform==='win32',windowsHide:true,timeout:15000})
+  const r=runNpm(['ls','--depth=0','--json'])
   assert.equal(r.status,0,r.stderr||r.stdout)
   const data=JSON.parse(r.stdout)
   return Object.fromEntries(Object.entries(data.dependencies).map(([name,value])=>[name,value.version]))
 })
 await check('package contents and syntax', async () => {
-  const npm=process.platform==='win32'?'npm.cmd':'npm'
-  const r=spawnSync(npm,['pack','--dry-run','--ignore-scripts','--json'],{cwd:root,encoding:'utf8',shell:process.platform==='win32',windowsHide:true,timeout:15000})
+  const r=runNpm(['pack','--dry-run','--ignore-scripts','--json'])
   assert.equal(r.status,0,r.stderr)
   const files=JSON.parse(r.stdout)[0].files.map(f=>f.path)
   for(const required of ['LICENSE','LICENSE-MIT','upstream/lizi600jin/LICENSE','lib/bridge.py','lib/launch.py','skills/ensp-fusion/SKILL.md','skills/ensp-topology-drawing/SKILL.md','skills/ensp-topology-drawing/references/layout-rules.md','lib/topology-layout.js'])assert.ok(files.includes(required),required)
   assert.ok(!files.some(f=>/^(node_modules|test-results)\//.test(f)))
   const scripts=files.filter(f=>/\.(mjs|js)$/.test(f))
   for(const file of scripts){const s=spawnSync(process.execPath,['--check',join(root,file)],{encoding:'utf8',windowsHide:true,timeout:5000});assert.equal(s.status,0,`${file}: ${s.stderr}`)}
-  return {files:files.length,syntaxChecked:scripts.length,privatePackage:pkg.private,publication:pkg.private?'local package only':'public npm package (publish pending)'}
+  return {files:files.length,syntaxChecked:scripts.length,privatePackage:pkg.private,publication:pkg.private?'local package only':'public npm package (registry status not checked)'}
 })
 if(process.platform==='win32') {
   try {

@@ -1,12 +1,13 @@
 # 部署与运维手册
 
-本手册面向从本地源码部署插件的开发者，依据当前仓库实现编写。项目不是 eNSP 安装器，不承诺所有宿主、虚拟化平台或设备固件版本兼容。
+本手册介绍如何用 npm、GitHub 安装包或源码部署插件。eNSP、虚拟化平台和设备镜像需另行准备。
 
 ## 1. 环境与依赖
 
 | 使用能力 | 必需条件 |
 | --- | --- |
-| 全部入口 | Node.js >=20、npm、完整源码及对应锁文件 |
+| MCP 与 CLI | Node.js >=20、npm。源码开发另需完整仓库和锁文件 |
+| DSH 插件 | [兼容的 DSH 宿主](#4-dsh接入)及可写的目标 profile |
 | 离线拓扑和计划 | 有效输入文件、存在且可写的输出父目录 |
 | 控制台配置 | 设备已启动、TCP控制台端口可达、正确凭据 |
 | GUI | Windows交互桌面、可运行的eNSP、Python、pywin32、Pillow、匹配权限 |
@@ -27,7 +28,17 @@ $Python = 'C:/path/to/python.exe' # 替换为实际路径
 
 执行只读环境检查：`node bin/ensp-fusion-doctor.mjs --python C:/path/to/python.exe`。可通过 `--ensp`、`--vbox` 指定本机程序路径。检查输出Node/Python/依赖版本、缺失项、锁定版本差异及VirtualBox版本；版本差异单列报告，不自动安装或修改环境。环境检查通过不代表已提权、镜像已注册、设备能启动或业务已通过。统一正式验收见 [ACCEPTANCE-RUNNER.zh-CN.md](ACCEPTANCE-RUNNER.zh-CN.md)。
 
-## 2. 源码部署与工作区
+## 2. npm、源码部署与工作区
+
+独立使用 MCP 或 CLI 时，在工具目录安装指定版本并确认能列出 19 个工具。
+
+```powershell
+npm install dsh-ensp-fusion@1.1.8
+npx ensp-fusion-mcp --version
+npx ensp-fusion tools
+```
+
+下文的 `$Plugin` 可指向 `node_modules/dsh-ensp-fusion` 的绝对路径。普通安装由 npm 解析 peer 依赖，可能选用已验证的 `0.4.0-alpha.1`。要复现锁定的 `0.3.0-rc.4` 开发环境，请改用完整源码执行下列步骤。
 
 ```powershell
 $Plugin = 'C:/tools/dsh-ensp-fusion'
@@ -40,7 +51,7 @@ node bin/ensp-fusion.mjs tools
 
 tools应输出19个工具。即使只用MCP/CLI，也要安装本包的Node依赖，包括@deepseek-ai/dsh-tools与@deepseek-ai/schemastery；不要求启动DSH应用，但不能只复制入口JS。连续 Zstandard 日志导出需要 Node 22.15+；其他工具最低 Node 20。
 
-npm 包尚未发布（GitHub 侧为预发布 Release）；部署请使用完整源码或本地打包安装。不要把 npm publish 当部署流程。分发包的files清单不包含完整开发脚本、测试和锁文件；npm test、check:plugin等维护命令应在完整源码工程运行。
+分发包包含运行代码、技能、示例和文档。开发脚本、完整测试和锁文件保留在源码仓库，`npm test`、`npm run check:plugin` 等维护命令应在完整源码目录运行。
 
 插件代码和实验工作区分离。topo必须与配套GUID设备目录一起迁移。运行中的eNSP不会自动切换文件路径；迁移后应从新路径重开，检查服务目录和保存状态，不能在仍引用旧路径的窗口继续保存。迁移时由实验维护者决定何时保存、停止与重开。
 
@@ -79,13 +90,19 @@ npm 包尚未发布（GitHub 侧为预发布 Release）；部署请使用完整�
 
 MCP入口没有--timeout或--ensp-executable参数，不能把DSH字段直接作为命令行选项。GUI批次可使用工具timeout_ms；配置API另有timeoutMs。
 
-1.1.7 的 MCP 服务初始化后应列出 19 个工具。可读取 `ensp://workspace` 和 `ensp://topology/current`。后者保存最近一次成功调用 `ensp_topo` 的 `list` 动作时读取的磁盘快照。修改拓扑后可再次调用 `list` 刷新。
+1.1.8 的 MCP 服务初始化后应列出 19 个工具。可读取 `ensp://workspace` 和 `ensp://topology/current`。后者保存最近一次成功调用 `ensp_topo` 的 `list` 动作时读取的磁盘快照。修改拓扑后可再次调用 `list` 刷新。
 
 ## 4. DSH接入
 
-1.1.7 的 DSH 依赖声明只接受 **0.3.0-rc.1**（`@deepseek-ai/dsh-tools@0.3.0-rc.1` + `@deepseek-ai/schemastery@~3.20.0`）。0.2.2 系列与其他 0.3.x 版本会被宿主门禁拒绝，`npm run check:dsh` 已断言该边界。0.3.0-rc.1 的隔离宿主实测注册了 19 个工具和 3 个技能，并完成系统提示装配；宿主服务链为 `sessionData → sessionProjections → systemPrompt → tools`，本地 `npm test` 也按该链挂载。安装候选包时，在目标 profile 的插件管理中选择 `dsh-ensp-fusion-1.1.7.tgz`，按宿主提示重载，再调用 `ensp_status` 核对 `build.version`、`build.root` 和 `build.fingerprint`。下方 `link:` 配置供直接从源码加载的用户使用。
+1.1.8 支持 DSH `0.3.0-rc.1`、`rc.2`、`rc.3`、`rc.4`、`rc.5`，并实验性支持 `0.4.0-alpha.1`。其他版本仍会被宿主兼容性检查拒绝。无需设置版本豁免。
 
-在现有profile合并下列片段，保留其他依赖和bundle：
+1. 在目标 profile 的插件管理中选择 [dsh-ensp-fusion-1.1.8.tgz](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz)，或执行 `dsh plugin --profile desktop add dsh-ensp-fusion@1.1.8`，将 `desktop` 换成实际使用的 profile。
+2. 确认 `dsh.profile.bundles` 中包含 `dsh-ensp-fusion`，保留现有的其他条目。通过插件管理启用后若已有该项，无需重复添加。
+3. 按宿主提示重载，调用 `ensp_status` 检查 `build.version` 为 `1.1.8`，并核对 `build.root` 和 `build.fingerprint`。若同时更换安装路径，保存会话并完整重启。
+
+在 DSH `0.3.0-rc.4` 创建的 profile 中，pnpm 默认关闭 `autoInstallPeers`，安装时可能报告缺少 `@deepseek-ai/dsh-tools` 和 `@deepseek-ai/schemastery`。这两项由宿主在加载时提供。可从源码目录运行 `npm run check:dsh -- --plugin-root "<插件实际安装目录>"`，查看报告中的 `peers` 和 `runtime`。若宿主仍提示版本不兼容，请核对上述版本清单和安装路径，避免手动往 profile 里补装另一套 SDK。独立 CLI 或 MCP 仍需正常安装 npm 依赖。
+
+仅在直接链接源码时才合并下列 `link:` 示例，使用 npm 版本或压缩包安装时保留包管理器生成的依赖声明。
 
 ```json
 {
@@ -171,7 +188,7 @@ GUI依赖已解锁的交互桌面。锁屏、断开的远程会话、模态窗�
 | --- | --- |
 | ERR_MODULE_NOT_FOUND | 源码根目录按锁文件npm ci，检查peer依赖，不只复制入口 |
 | ENOENT，打开旧 local-plugins 路径的 index.js 失败 | 检查实际目录是否为空或多嵌套 package/；从已验证包恢复完整副本。安装来源/真实目录变化时保留旧路径，正常退出并完整重启 DSH，核对运行中 build.root 与 fingerprint；不能直接归因于兼容性或包损坏 |
-| 旧插件与 DSH 0.3.0-rc.1 不兼容（peer 门禁拒绝） | 安装 1.1.7 候选包，重载目标 profile，再核对加载版本、路径和构建指纹 |
+| DSH 更新后提示插件版本不兼容 | 先核对[兼容版本](releases/1.1.8.zh-CN.md)，在目标 profile 升级到 1.1.8，重载后核对版本、路径和构建指纹 |
 | node找不到/版本不符 | 检查客户端PATH，必要时用node.exe绝对路径 |
 | Python导入失败 | 用实际配置解释器执行-m pip和import测试 |
 | 桥失败/1223 | 检查解释器、权限和是否拒绝UAC |
