@@ -20,8 +20,11 @@ function option(name) {
   return args[i + 1]
 }
 
-async function verify(modules) {
-  const pluginRoot = resolve(option('--plugin-root') ?? root)
+async function verify(hostModules) {
+  // DSH records real paths for linked roots. createRequire retains the path it
+  // is given, including junctions and 8.3 aliases used by Windows CI runners.
+  const pluginRoot = await realpath(option('--plugin-root') ?? root)
+  const modules = await realpath(hostModules)
   const host = name => import(pathToFileURL(join(modules, '@deepseek-ai', name, 'lib/index.js')).href)
   const [{ Context }, boot, { ToolsService }, { default: SystemPrompt }, { SkillRegistry }, { NativeToolRegistry }, { SessionDataService }, { default: SessionProjectionRegistry }] = await Promise.all([
     host('cordis'), host('dsh-app-boot'), host('dsh-tools'), host('dsh-system-prompt'), host('dsh-skill'), host('dsh-tool-registry-native'),
@@ -43,7 +46,7 @@ async function verify(modules) {
   }
   const old = { ...manifest, version: '1.1.0', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.0.1-rc.1' } }
   assert.deepEqual(boot.evaluatePluginCompatibility(old, {}, runtime)?.requirements, { '@deepseek-ai/dsh-tools': '0.0.1-rc.1' })
-  const cwd = await mkdtemp(join(tmpdir(), 'ensp-actual-host-'))
+  const cwd = await mkdtemp(join(await realpath(tmpdir()), 'ensp-actual-host-'))
   const ctx = new Context(), fibers = []
   try {
     // Register a real linked bundle so the host resolves declared peers even
