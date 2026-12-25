@@ -54,7 +54,7 @@ npx --no-install ensp-fusion scenarios ospf
 npx --no-install ensp-fusion-lab scenario --id ospf-single --out ./ospf-lab
 ```
 
-如果注册表尚无 `1.1.8`，或只显示 `0.0.0-stage` 占位版本，请下载 [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz) 到工具目录，用 `npm install --prefix . .\dsh-ensp-fusion-1.1.8.tgz` 替换第一条命令。安装依赖仍需访问 npm 或已缓存相应依赖。
+官方 npm 注册表已发布 [1.1.8](https://www.npmjs.com/package/dsh-ensp-fusion/v/1.1.8)。如果使用的镜像尚未同步，可下载 [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz) 到工具目录，用 `npm install --prefix . .\dsh-ensp-fusion-1.1.8.tgz` 替换第一条命令。安装依赖仍需访问 npm 或已缓存相应依赖。
 
 若使用 DSH，可直接跳到第 3 步。要运行仓库示例、固定 SDK 版本或参与开发，请从源码安装。
 

@@ -70,7 +70,26 @@ GitHub Release 使用新的版本标签、经过核对的提交及对应包，�
 
 ## npm 发布核验
 
-发布前核对 npm 账号和目标版本，执行 `npm publish .\dsh-ensp-fusion-1.1.8.tgz --access public --dry-run`。正式发布时只提交已核验的同一文件。若使用 npm 分阶段发布，可先执行 `npm stage publish .\dsh-ensp-fusion-1.1.8.tgz --access public --tag latest --ignore-scripts`，再由维护者检查待发布包并通过双因素验证。处于 `staged` 的版本不可公开安装，需等审批通过后再验证。已存在的版本不能覆盖。用 `npm view dsh-ensp-fusion@1.1.8 dist.integrity` 对照本地包的 SHA512 完整性值，再从空目录安装并验证 CLI、MCP 和工具数量。
+[1.1.8](https://www.npmjs.com/package/dsh-ensp-fusion/v/1.1.8) 已于 2026 年 12 月 25 日发布。首次发布时 npm 可能暂时将 `latest` 指向 `0.0.0-stage`。只有目标版本可从公开注册表下载且摘要一致，才能确认发布完成。
+
+后续发布前，核对账号、版本、GitHub 标签和附件。npm CLI 11.17.0 直接读取本机 `.tgz` 时，会把绝对路径写入公开元数据的 `_resolved` 字段。使用已经公开、无需登录且不含临时凭据的 GitHub Release 附件地址，避免公开本地目录。以下 PowerShell 命令只下载和比对安装包，在保存原始发行物的仓库根目录运行。
+
+```powershell
+$version = (Get-Content -Raw -LiteralPath ./package.json | ConvertFrom-Json).version
+$file = "dsh-ensp-fusion-$version.tgz"
+$url = "https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v$version/$file"
+$check = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ('ensp-release-' + [guid]::NewGuid().ToString('N')))
+$pack = npm pack $url --ignore-scripts --json --pack-destination $check.FullName | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $pack.id -ne "dsh-ensp-fusion@$version") { throw '附件版本不符或下载失败' }
+$localHash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
+$remoteHash = (Get-FileHash -LiteralPath (Join-Path $check.FullName $file) -Algorithm SHA256 -ErrorAction Stop).Hash
+if ($localHash -ne $remoteHash) { throw '附件与本地发行包不同' }
+$pack.integrity
+```
+
+仅对尚未发布的新版本执行 `npm stage publish $url --access public --tag latest --ignore-scripts --dry-run`。检查无误后去掉 `--dry-run` 提交暂存。维护者用 `npm stage download <stage-id>` 下载暂存件并核对摘要，再从 npm 头像菜单的 **Staged Packages** 选择目标包及版本，批准并完成双因素验证。公开包页面的 **Versions** 也提供暂存审批入口。仅看到 `Staged` 说明仍待批准。
+
+发布后用 `npm view "dsh-ensp-fusion@$version" dist.integrity --registry=https://registry.npmjs.org/` 对照 `$pack.integrity`，检查 `npm view dsh-ensp-fusion dist-tags`，再在新的工具目录执行 `npm install --prefix . "dsh-ensp-fusion@$version"`，验证 CLI、MCP、19 个工具和目标 DSH profile。已发布版本不可覆盖。
 
 ## 检查范围
 
