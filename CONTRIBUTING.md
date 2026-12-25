@@ -15,7 +15,7 @@ Windows 下可把 `ENSP_PYTHON` 和 `ENSP_TEST_PYTHON` 指向同一个解释器�
 
 `test:package` 使用 tar 解包并比对文件，分别测试锁文件安装和普通用户安装。后者由 npm 自动解析 peer 依赖。`check:plugin` 检查工具注册契约。真实 eNSP 操作另走现场验收。
 
-更新 DSH 兼容范围时，同步修改 `package.json` 和 `scripts/dsh-versions.mjs`，保留相邻未支持版本的拒绝断言。在 Node 24 下运行 `npm run check:dsh:matrix`，逐版安装官方服务模块并在独立进程中加载同一份分发包。使用 Node 24.22.3 或更高的 24.x 版本执行 `npm run check:dsh:matrix -- --cli`，会在独立的 `DSH_HOME` 中通过每一版官方 CLI 安装同一个压缩包，检查自动启用、配置合并和实际安装副本。此模式会下载完整宿主，耗时和空间需求高于服务模块测试。缓存完整后可以执行 `npm run check:dsh:matrix -- --cli --offline`。普通矩阵和打包测试可追加 `-- --offline`。
+更新 DSH 兼容范围时，同步修改 `package.json` 和 `scripts/dsh-versions.mjs`，保留相邻未支持版本的拒绝断言。在 Node 24 下运行 `npm run check:dsh:matrix`，逐版安装官方服务模块并在独立进程中加载同一份分发包。使用 Node 24.22.3 或更高的 24.x 版本执行 `npm run check:dsh:matrix -- --cli`，会在独立的 `DSH_HOME` 中通过每一版官方 CLI 安装同一个压缩包，检查自动启用、配置合并和实际安装副本。此模式会在临时目录安装完整宿主和 `pnpm@11.22.0`，无需全局安装 pnpm。只复测一个版本时可执行 `npm run check:dsh:matrix -- --cli --host 0.3.0-rc.5`。未列入兼容清单的版本会在安装前被拒绝。缓存完整后可以执行 `npm run check:dsh:matrix -- --cli --offline`。普通矩阵和打包测试可追加 `-- --offline`。
 
 修改DSH依赖或插件契约时，在目标DSH桌面环境额外执行`npm run check:dsh`，核对实际宿主的兼容性判定、服务注册、原生执行器及卸载。非默认安装位置通过`-- --app "C:/path/to/DeepSeek Harness.exe"`指定；报告默认在系统临时目录`dsh-ensp-fusion/dsh-host-check.json`。隔离验证不修改profile，也不代表完整模型会话或设备业务通过。
 

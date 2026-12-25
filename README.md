@@ -95,6 +95,8 @@ node bin/ensp-fusion.mjs call ensp_cli (Join-Path $Lab 'cli-plan.json') $Lab
 
 **DSH 插件**　可在插件管理中选择 [1.1.8 的安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz)，也可用命令行安装到实际使用的 profile。以下以 `desktop` 为例，选择一种来源即可。
 
+使用独立 DSH CLI 安装插件时，先运行 `pnpm --version` 确认该命令可用。本次验证使用 `pnpm@11.22.0`。
+
 已下载 GitHub 安装包时，在文件所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.8.tgz).Path`。从 npm 获取指定版本时执行以下命令。
 
 ```powershell

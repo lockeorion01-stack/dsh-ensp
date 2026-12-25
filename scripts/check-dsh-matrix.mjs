@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
+import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { dshHosts } from './dsh-versions.mjs'
 
@@ -15,8 +16,11 @@ const services = [
   'dsh-app-boot', 'dsh-tools', 'dsh-skill', 'dsh-system-prompt',
   'dsh-tool-registry-native', 'dsh-session-data', 'dsh-session-projection',
 ]
-const offline = process.argv.includes('--offline')
-const cli = process.argv.includes('--cli')
+const { values: { offline, cli, host: selectedHost } } = parseArgs({
+  options: { offline: { type: 'boolean' }, cli: { type: 'boolean' }, host: { type: 'string' } },
+})
+if (selectedHost !== undefined) assert.ok(Object.hasOwn(dshHosts, selectedHost), `unverified host: ${selectedHost}`)
+const versions = selectedHost === undefined ? Object.keys(dshHosts) : [selectedHost]
 
 function hostDependencies(version, { cordis, plugins, schema }) {
   return {
@@ -30,7 +34,7 @@ function hostDependencies(version, { cordis, plugins, schema }) {
 }
 
 function run(cwd, command, args, env = process.env) {
-  const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', windowsHide: true, timeout: cli ? 600000 : 180000 })
+  const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', windowsHide: true, timeout: cli ? 900000 : 180000 })
   if (result.error) throw result.error
   if (result.status !== 0) throw Error(result.stderr || result.stdout || `${command} exited with ${result.status}`)
   return result.stdout
@@ -41,7 +45,9 @@ function run(cwd, command, args, env = process.env) {
 async function installBundle(modules, home, archive, pack) {
   await mkdir(home)
   const bin = join(modules, '@deepseek-ai/dsh/lib/bin.js')
-  const env = { ...process.env, DSH_HOME: home, CI: 'true' }
+  // The standalone DSH CLI invokes pnpm by name. Only expose this host's
+  // local executable to the CLI, even when the runner has no global pnpm.
+  const env = { ...process.env, DSH_HOME: home, CI: 'true', PATH: join(modules, '.bin') + delimiter + process.env.PATH }
   const invoke = (...args) => run(home, process.execPath, [bin, ...args], env)
   invoke('plugin', '--profile', 'verify', 'add', archive, '--ignore-scripts', ...(offline ? ['--offline'] : []))
   const profile = join(home, 'profiles', 'verify')
@@ -57,10 +63,12 @@ const temp = await mkdtemp(join(tmpdir(), 'ensp-dsh-matrix-'))
 try {
   const [pack] = JSON.parse(run(root, process.execPath, [npm, 'pack', '--ignore-scripts', '--json', '--pack-destination', temp]))
   if (!cli) run(temp, 'tar', ['-xf', pack.filename])
-  for (const [version, host] of Object.entries(dshHosts)) {
+  for (const version of versions) {
+    const host = dshHosts[version]
+    console.log(`Installing DSH ${version} ${cli ? 'CLI' : 'services'}`)
     const dir = join(temp, version)
     await mkdir(dir)
-    const dependencies = cli ? { '@deepseek-ai/dsh': version } : hostDependencies(version, host)
+    const dependencies = cli ? { '@deepseek-ai/dsh': version, pnpm: '11.22.0' } : hostDependencies(version, host)
     await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'ensp-test-host', private: true, version, dependencies }))
     run(dir, process.execPath, [npm, 'install', '--prefix', '.', '--ignore-scripts', '--no-audit', '--no-fund', offline ? '--offline' : '--prefer-offline'])
     const modules = join(dir, 'node_modules')

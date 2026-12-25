@@ -11,6 +11,8 @@ jobs:
   dsh:
     runs-on: windows-latest
     timeout-minutes: 25
+    outputs:
+      hosts: ${{ steps.versions.outputs.hosts }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -19,8 +21,29 @@ jobs:
           cache: npm
       - name: Check pinned DSH service versions
         run: npm run check:dsh:matrix
-      - name: Install and load the bundle through each DSH CLI
-        run: npm run check:dsh:matrix -- --cli
+      - id: versions
+        name: Read verified DSH versions
+        run: |
+          node --input-type=module -e "import { supportedDshVersions } from './scripts/dsh-versions.mjs'; console.log('hosts=' + JSON.stringify(supportedDshVersions))" >> $env:GITHUB_OUTPUT
+
+  dsh-cli:
+    needs: dsh
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.dsh.outputs.hosts) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install and load the bundle through the DSH CLI
+        env:
+          DSH_TEST_HOST: ${{ matrix.host }}
+        run: npm run check:dsh:matrix -- --cli --host $env:DSH_TEST_HOST
 
   windows:
     runs-on: windows-latest
