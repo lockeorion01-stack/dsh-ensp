@@ -31,7 +31,7 @@
 
 | 项目 | 当前要求与已验证范围 |
 | --- | --- |
-| Node.js | 20 及以上；源码安装使用 npm 和锁文件 |
+| Node.js | 本插件的 MCP、CLI 和源码回归要求 20 及以上。另装本表所列的 DSH CLI 时，宿主要求 24.x 中的 24.22.3 及以上版本，或 26.13.1 及以上版本 |
 | DSH 插件 | `0.3.0-rc.1`、`rc.2`、`rc.3`、`rc.4`、`rc.5`，以及实验性 `0.4.0-alpha.1`。未列出的宿主版本不在兼容声明内 |
 | Node 依赖 | 源码锁定 `@deepseek-ai/dsh-tools@0.3.0-rc.4` 和 `@deepseek-ai/schemastery@3.20.1`。DSH 插件使用宿主的 SDK，独立安装由 npm 解析 peer 依赖 |
 | MCP / CLI | 独立运行，无需启动 DSH；仍需安装本包的 Node 依赖 |
@@ -45,14 +45,16 @@
 
 ### 1. 通过 npm 试用或获取源码
 
-只想试用 CLI 和 MCP 时，在空目录运行以下命令。最后一条命令仅生成一份 OSPF 实验，输出目录须尚不存在。
+试用 CLI 和 MCP 时，请进入一个新的工具目录。保留 `--prefix .`，让 npm 在当前目录安装，即使上级目录已有其他项目。最后一条命令会创建一个三设备 OSPF 实验，输出目录须尚不存在。
 
 ```powershell
-npm install dsh-ensp-fusion@1.1.8
-npx ensp-fusion-mcp --version
-npx ensp-fusion scenarios ospf
-npx ensp-fusion-lab scenario --id ospf-single --out ./ospf-lab
+npm install --prefix . dsh-ensp-fusion@1.1.8
+npx --no-install ensp-fusion-mcp --version
+npx --no-install ensp-fusion scenarios ospf
+npx --no-install ensp-fusion-lab scenario --id ospf-single --out ./ospf-lab
 ```
+
+如果注册表尚无 `1.1.8`，或只显示 `0.0.0-stage` 占位版本，请下载 [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz) 到工具目录，用 `npm install --prefix . .\dsh-ensp-fusion-1.1.8.tgz` 替换第一条命令。安装依赖仍需访问 npm 或已缓存相应依赖。
 
 若使用 DSH，可直接跳到第 3 步。要运行仓库示例、固定 SDK 版本或参与开发，请从源码安装。
 
@@ -91,7 +93,9 @@ node bin/ensp-fusion.mjs call ensp_cli (Join-Path $Lab 'cli-plan.json') $Lab
 
 ### 3. 选择调用入口
 
-**DSH 插件**　可在插件管理中选择 [1.1.8 的安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz)，也可用命令行安装到实际使用的 profile。以下以 `desktop` 为例。
+**DSH 插件**　可在插件管理中选择 [1.1.8 的安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz)，也可用命令行安装到实际使用的 profile。以下以 `desktop` 为例，选择一种来源即可。
+
+已下载 GitHub 安装包时，在文件所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.8.tgz).Path`。从 npm 获取指定版本时执行以下命令。
 
 ```powershell
 dsh plugin --profile desktop add dsh-ensp-fusion@1.1.8
@@ -239,7 +243,7 @@ npm run check:dsh
 npm run check:dsh -- --app "C:/path/to/DeepSeek Harness.exe"
 ```
 
-`check:dsh:matrix` 使用 Node 24 在临时目录分别安装六组官方 DSH 服务包，并加载同一份打包产物。`test:package` 分别验证普通 npm 安装和锁文件安装。两者在首次运行时需要访问 npm，缓存完整时可追加 `-- --offline`。`check:dsh` 另需目标 DSH 桌面版。详见[开发与贡献](CONTRIBUTING.md)。
+`check:dsh:matrix` 分别加载六组固定版本的 DSH 服务包。用 Node 24.22.3 以上的 24.x 运行 `npm run check:dsh:matrix -- --cli`，还会通过六版官方 DSH CLI 分别安装压缩包、检查自动启用和配置合并，再从临时 profile 执行宿主检查。`test:package` 验证空目录安装、父目录隔离和锁文件安装。首次运行需要访问 npm，缓存完整时可使用 `--offline`。`check:dsh` 另需目标 DSH 桌面版。详见[开发与贡献](CONTRIBUTING.md)。
 
 ## 项目结构
 

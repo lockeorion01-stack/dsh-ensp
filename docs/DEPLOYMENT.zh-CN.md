@@ -30,13 +30,15 @@ $Python = 'C:/path/to/python.exe' # 替换为实际路径
 
 ## 2. npm、源码部署与工作区
 
-独立使用 MCP 或 CLI 时，在工具目录安装指定版本并确认能列出 19 个工具。
+独立使用 MCP 或 CLI 时，进入单独的工具目录，安装指定版本并确认能列出 19 个工具。`--prefix .` 将 npm 安装位置固定在当前目录，避免空目录下误用上级项目。`--no-install` 要求直接运行已安装的命令。
 
 ```powershell
-npm install dsh-ensp-fusion@1.1.8
-npx ensp-fusion-mcp --version
-npx ensp-fusion tools
+npm install --prefix . dsh-ensp-fusion@1.1.8
+npx --no-install ensp-fusion-mcp --version
+npx --no-install ensp-fusion tools
 ```
+
+若注册表或镜像尚未提供该版本，可将 [GitHub 发行包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz) 下载到当前目录，改用 `npm install --prefix . .\dsh-ensp-fusion-1.1.8.tgz`。可先执行 `Get-FileHash -Algorithm SHA256 .\dsh-ensp-fusion-1.1.8.tgz`，与 [Release](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.8) 中的摘要比对。
 
 下文的 `$Plugin` 可指向 `node_modules/dsh-ensp-fusion` 的绝对路径。普通安装由 npm 解析 peer 依赖，可能选用已验证的 `0.4.0-alpha.1`。要复现锁定的 `0.3.0-rc.4` 开发环境，请改用完整源码执行下列步骤。
 
@@ -100,7 +102,9 @@ MCP入口没有--timeout或--ensp-executable参数，不能把DSH字段直接作
 2. 确认 `dsh.profile.bundles` 中包含 `dsh-ensp-fusion`，保留现有的其他条目。通过插件管理启用后若已有该项，无需重复添加。
 3. 按宿主提示重载，调用 `ensp_status` 检查 `build.version` 为 `1.1.8`，并核对 `build.root` 和 `build.fingerprint`。若同时更换安装路径，保存会话并完整重启。
 
-在 DSH `0.3.0-rc.4` 创建的 profile 中，pnpm 默认关闭 `autoInstallPeers`，安装时可能报告缺少 `@deepseek-ai/dsh-tools` 和 `@deepseek-ai/schemastery`。这两项由宿主在加载时提供。可从源码目录运行 `npm run check:dsh -- --plugin-root "<插件实际安装目录>"`，查看报告中的 `peers` 和 `runtime`。若宿主仍提示版本不兼容，请核对上述版本清单和安装路径，避免手动往 profile 里补装另一套 SDK。独立 CLI 或 MCP 仍需正常安装 npm 依赖。
+使用上述六版官方 DSH CLI 时，宿主自身要求 Node `^24.22.3 || >=26.13.1`。已下载压缩包时，在文件所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.8.tgz).Path`。使用绝对路径可以避免 pnpm 从 profile 目录查找文件。保留原压缩包，以便将来重新安装本地依赖。
+
+在 DSH `0.3.0-rc.4` 桌面版和上述六版 CLI 的临时 profile 中，pnpm 安装时可能报告缺少 `@deepseek-ai/dsh-tools` 和 `@deepseek-ai/schemastery`。这两项由宿主在加载时提供。可从源码目录运行 `npm run check:dsh -- --plugin-root "<插件实际安装目录>"`，查看报告中的 `peers` 和 `runtime`。若宿主仍提示版本不兼容，请核对上述版本清单和安装路径，避免手动往 profile 里补装另一套 SDK。独立 CLI 或 MCP 仍需正常安装 npm 依赖。
 
 仅在直接链接源码时才合并下列 `link:` 示例，使用 npm 版本或压缩包安装时保留包管理器生成的依赖声明。
 

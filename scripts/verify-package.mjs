@@ -113,12 +113,18 @@ try{
   assert.equal(scenarioPlan.dry_run,true)
   assert.equal(scenarioPlan.devices.length,3)
   assert.ok(scenarioPlan.devices.every(device=>device.save===false))
-  // A registry consumer has neither the checkout's devDependencies nor its lockfile.
+  // Use the README's empty-directory install inside an unrelated parent project.
+  const parentManifest=JSON.stringify({name:'unrelated-parent',private:true})
+  await writeFile(join(temp,'package.json'),parentManifest)
   const consumer=join(temp,'consumer')
   await mkdir(consumer)
-  await writeFile(join(consumer,'package.json'),JSON.stringify({name:'ensp-consumer',private:true}))
-  run(npm,['install','--omit=dev','--ignore-scripts','--no-audit','--no-fund',...(offline?['--offline']:[]),'file:../'+metadata.filename],consumer)
+  run(npm,['install','--prefix','.','--omit=dev','--ignore-scripts','--no-audit','--no-fund',...(offline?['--offline']:[]),'file:../'+metadata.filename],consumer)
+  assert.equal(await readFile(join(temp,'package.json'),'utf8'),parentManifest)
+  await assert.rejects(lstat(join(temp,'node_modules')),{code:'ENOENT'})
+  await assert.rejects(lstat(join(temp,'package-lock.json')),{code:'ENOENT'})
   const installed=join(consumer,'node_modules',manifest.name)
+  const consumerVerification=await checkInstalled({manifest:sourceManifest,installedRoot:installed})
+  assert.equal(consumerVerification.ok,true,JSON.stringify(consumerVerification.differences))
   const sdk=JSON.parse(await readFile(join(consumer,'node_modules/@deepseek-ai/dsh-tools/package.json'),'utf8'))
   assert.ok(supportedDshVersions.includes(sdk.version),`unverified consumer SDK: ${sdk.version}`)
   assert.equal(run(process.execPath,[join(installed,manifest.bin['ensp-fusion-mcp']),'--version'],consumer).trim(),manifest.version)
@@ -150,5 +156,5 @@ try{
   const packagedRecovery=JSON.parse(run(process.execPath,['--input-type=module','-e',`import {recoverAcceptance} from ${JSON.stringify(new URL('lib/acceptance-recovery.js',pathToFileURL(pkg+'/')).href)};console.log(JSON.stringify({available:typeof recoverAcceptance==='function'}))`],temp))
   assert.equal(packagedRecovery.available,true)
   await verifyMcpStdio(pkg, join(temp, 'lab'), cliRef)
-  console.log(JSON.stringify({ok:true,offline,files:metadata.files.length,hashVerifiedFiles:metadata.files.length,entrypoints:entrypoints.length,packedBytes:metadata.size,unpackedBytes:metadata.unpackedSize,toolCount:tools.length,consumerSdk:sdk.version,checks:['licenses and release documentation','unpacked file sizes and source SHA256','all exports, CLI and bundle entrypoints present and nonempty','consumer install without dev dependencies or lockfile','locked clean install','CLI external cwd','topology generation','packaged acceptance runner','packaged business evidence assessment','packaged interrupted recovery module','native Client Ethernet and DNS','doctor help','MCP stdio handshake, tool discovery and structured topology result','packaged offline VRP lookup through CLI and MCP']},null,2))
+  console.log(JSON.stringify({ok:true,offline,files:metadata.files.length,hashVerifiedFiles:metadata.files.length,entrypoints:entrypoints.length,packedBytes:metadata.size,unpackedBytes:metadata.unpackedSize,toolCount:tools.length,consumerSdk:sdk.version,checks:['licenses and release documentation','unpacked file sizes and source SHA256','all exports, CLI and bundle entrypoints present and nonempty','isolated install in an empty subdirectory without changing the parent project', 'consumer install without dev dependencies or lockfile','locked clean install','CLI external cwd','topology generation','packaged acceptance runner','packaged business evidence assessment','packaged interrupted recovery module','native Client Ethernet and DNS','doctor help','MCP stdio handshake, tool discovery and structured topology result','packaged offline VRP lookup through CLI and MCP']},null,2))
 }finally{await rm(temp,{recursive:true,force:true})}

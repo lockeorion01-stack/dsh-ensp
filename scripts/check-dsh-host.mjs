@@ -1,5 +1,5 @@
-// Use the installed desktop host's own compatibility gate and services in a
-// separate Electron-as-Node process. Only a disposable test profile is loaded.
+// Use the desktop or CLI host's own compatibility gate and services in a
+// separate process. Only a disposable test profile is loaded.
 import assert from 'node:assert/strict'
 import { readFile, writeFile, mkdtemp, mkdir, rm, access, realpath, symlink } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -49,17 +49,20 @@ async function verify(hostModules) {
   const cwd = await mkdtemp(join(await realpath(tmpdir()), 'ensp-actual-host-'))
   const ctx = new Context(), fibers = []
   try {
-    // Register a real linked bundle so the host resolves declared peers even
-    // when the checkout has a different SDK in its own node_modules.
     const installAnchor = join(modules, '..', 'package.json')
-    const home = join(cwd, 'dsh-home')
+    // The CLI matrix supplies a fresh pnpm installation. Other checks link the
+    // source tree or unpacked tarball so the host can apply its SDK resolution.
+    const installedHome = option('--test-profile-home')
+    const home = installedHome ? await realpath(installedHome) : join(cwd, 'dsh-home')
     const dir = join(home, 'profiles', 'verify')
-    await mkdir(join(dir, 'node_modules'), { recursive: true })
-    await symlink(pluginRoot, join(dir, 'node_modules', manifest.name), process.platform === 'win32' ? 'junction' : 'dir')
-    await writeFile(join(dir, 'package.json'), JSON.stringify({
-      private: true, dependencies: { [manifest.name]: 'link:' + pluginRoot },
-      dsh: { profile: { bundles: [manifest.name] } },
-    }))
+    if (!installedHome) {
+      await mkdir(join(dir, 'node_modules'), { recursive: true })
+      await symlink(pluginRoot, join(dir, 'node_modules', manifest.name), process.platform === 'win32' ? 'junction' : 'dir')
+      await writeFile(join(dir, 'package.json'), JSON.stringify({
+        private: true, dependencies: { [manifest.name]: 'link:' + pluginRoot },
+        dsh: { profile: { bundles: [manifest.name] } },
+      }))
+    }
     const profile = boot.loadProfileDirectory('dsh', dir, installAnchor)
     assert.deepEqual(profile.skippedBundles, [])
     const layer = profile.layers.find(item => item.packageName === manifest.name)
@@ -189,6 +192,7 @@ async function verify(hostModules) {
       assert.ok(!(await ctx.systemPrompt.assemble()).sections.some(s => s.name === 'ensp:automation'))
       return {
         ok: true, version: manifest.version, pluginRoot, runtime, compatibility, peers,
+        profile_source: installedHome ? 'cli-install' : 'linked',
         checks: ['host compatibility without exemptions', 'verified DSH compatibility boundaries', 'prior manifest boundaries', 'disposable profile loaded bundle patch', 'SDK peers resolved from host', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native root registry scenario/build/topology calls', 'native root registry offline VRP lookup', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native root registry cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
         evidence_export_verified: { exact_operation_id: true, exact_call_id: true, failure_body_preserved: true, operation_id_in_outer_error: true },
         limits: ['Isolated host services; does not open or modify a user profile.', 'Does not call a model, open eNSP, or certify device business.'],
