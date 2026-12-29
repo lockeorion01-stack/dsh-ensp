@@ -1,7 +1,9 @@
 // Use the desktop or CLI host's own compatibility gate and services in a
 // separate process. Only a disposable test profile is loaded.
 import assert from 'node:assert/strict'
-import { readFile, writeFile, mkdtemp, mkdir, rm, access, realpath, symlink } from 'node:fs/promises'
+import { readFile, writeFile, mkdtemp, mkdir, rm, access, realpath } from 'node:fs/promises'
+import { temporaryTree } from './temporary-tree.mjs'
+import { checkPtcExport, verifyPtc } from './check-dsh-ptc.mjs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
@@ -40,13 +42,19 @@ async function verify(hostModules) {
     assert.equal(compatible, supportedDshVersions.includes(version), `compatibility boundary: ${version}`)
     return { runtime: version, compatible }
   })
+  const priorVersions = ['0.3.0-rc.1','0.3.0-rc.2','0.3.0-rc.3','0.3.0-rc.4','0.3.0-rc.5','0.4.0-alpha.1']
+  const prior = { ...manifest, version: '1.1.8', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': priorVersions.join(' || ') } }
+  for (const version of supportedDshVersions) {
+    assert.equal(boot.evaluatePluginCompatibility(prior, {}, version) === undefined, priorVersions.includes(version), `1.1.8 on ${version}`)
+  }
   const previous = { ...manifest, version: '1.1.7', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.3.0-rc.1' } }
   for (const version of supportedDshVersions) {
     assert.equal(boot.evaluatePluginCompatibility(previous, {}, version) === undefined, version === '0.3.0-rc.1', `1.1.7 on ${version}`)
   }
   const old = { ...manifest, version: '1.1.0', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.0.1-rc.1' } }
   assert.deepEqual(boot.evaluatePluginCompatibility(old, {}, runtime)?.requirements, { '@deepseek-ai/dsh-tools': '0.0.1-rc.1' })
-  const cwd = await mkdtemp(join(await realpath(tmpdir()), 'ensp-actual-host-'))
+  const scratch = await temporaryTree('ensp-actual-host-')
+  const cwd = scratch.root
   const ctx = new Context(), fibers = []
   try {
     const installAnchor = join(modules, '..', 'package.json')
@@ -57,7 +65,7 @@ async function verify(hostModules) {
     const dir = join(home, 'profiles', 'verify')
     if (!installedHome) {
       await mkdir(join(dir, 'node_modules'), { recursive: true })
-      await symlink(pluginRoot, join(dir, 'node_modules', manifest.name), process.platform === 'win32' ? 'junction' : 'dir')
+      await scratch.link(pluginRoot, join(dir, 'node_modules', manifest.name))
       await writeFile(join(dir, 'package.json'), JSON.stringify({
         private: true, dependencies: { [manifest.name]: 'link:' + pluginRoot },
         dsh: { profile: { bundles: [manifest.name] } },
@@ -89,7 +97,8 @@ async function verify(hostModules) {
     assert.equal(entries[0].id, plugin.name)
     const mounted = await ctx.plugin(plugin, plugin.Config(entries[0].config))
     fibers.push(mounted)
-    const disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
+    let disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
+    const extraChecks = []
     try {
       assert.equal(ctx.tools.getAll().length, 19)
       const skills = await ctx.skills.list({ cwd })
@@ -120,9 +129,24 @@ async function verify(hostModules) {
       assert.equal(scenarioData.summary.devices, 3)
       assert.equal(scenarioData.cli_plan.dry_run, true)
       assert.equal((await call('ensp_cli', scenarioData.cli_plan)).isError, false)
+      const badBatch = await call('ensp_cli', {
+        dry_run: true, devices: [{ port: 2000, dry_run: true, commands: ['display version'] }],
+      })
+      assert.equal(badBatch.isError, true, 'misplaced device-level dry_run must fail before dispatch')
+      const invalidCommands = await call('ensp_cli', {
+        port: 2000, dry_run: true, commands: [{ cmd: 'display version', expct: 'VRP' }],
+      })
+      assert.equal(invalidCommands.isError, true, 'misspelled assertions cannot be ignored')
       const topo = await call('ensp_topo', { action: 'list', topology_path: 'host.topo' })
       assert.equal(topo.isError, false)
       assert.ok(topo.content[0].text.includes('R1'))
+      const original = await readFile(join(cwd, 'host.topo'))
+      const inPlace = await call('ensp_topo', {
+        topology_path: 'host.topo', action: 'rename', renames: [{ from: 'R1', to: 'R2' }],
+        out_path: 'host.topo', allow_overwrite: true,
+      })
+      assert.equal(inPlace.isError, true)
+      assert.deepEqual(await readFile(join(cwd, 'host.topo')), original, 'source topology must stay intact')
       const drawing = await call('ensp_topo', { action: 'layout-apply', topology_path: 'scenario.topo', out_path: 'drawing.topo' })
       assert.equal(drawing.isError, false)
       const inspected = await call('ensp_topo', { action: 'layout-inspect', topology_path: 'drawing.topo' })
@@ -186,6 +210,47 @@ async function verify(hostModules) {
         assert.equal(JSON.parse(cancelled.content[0].text).execution.status, 'unconfirmed')
         assert.deepEqual(sent, ['', 'display version'])
       } finally { for (const socket of sockets) socket.destroy(); await new Promise(resolve => peer.close(resolve)) }
+      const initialCwd = join(cwd, 'original')
+      await mkdir(initialCwd)
+      await writeFile(join(cwd, 'active.txt'), 'active project')
+      await writeFile(join(initialCwd, 'active.txt'), 'old project')
+      ctx.provide('workingDirectory', { get: () => cwd, ensure: async () => cwd })
+      const switched = (await ctx.tools.execute({
+        calls: [{ type: 'tool_call', id: 'switch-check', name: 'ensp_ref', arguments: '{"path":"active.txt"}' }],
+        signal: new AbortController().signal, agent: { session: { header: { cwd: initialCwd } } },
+      })).results[0].result
+      assert.equal(switched.value?.preview, 'active project', JSON.stringify(switched))
+      extraChecks.push('active DSH workspace overrides the initial session directory')
+      if (runtime === '0.4.0-rc.1') {
+        const events = []
+        const id = 'host-early-error'
+        const invalid = await ctx.tools.execute({
+          calls: [{ type: 'tool_call', id, name: 'ensp_build', arguments: '{"output_path":42}' }],
+          signal: new AbortController().signal, log: { turn: 1, step: 1 },
+          agent: { session: { header: { cwd }, append(type, data) { return { seq: events.push({ type, data }) } } } },
+        })
+        assert.equal(invalid.results[0].result.isError, true)
+        await writeFile(join(cwd, 'native.jsonl'), events.map(row => JSON.stringify(row)).join('\n') + '\n')
+        const exported = await call('ensp_logexport', { source: 'native.jsonl', destination: 'native.json', call_id: id })
+        assert.equal(exported.isError, false, JSON.stringify(exported))
+        const evidence = JSON.parse(await readFile(join(cwd, 'native.json'), 'utf8'))
+        assert.equal(evidence.matchedRecords, 2)
+        assert.equal(evidence.structuredResults, 0)
+        assert.equal(evidence.results.length, 1)
+        assert.equal(evidence.results[0].result, null)
+        assert.equal(evidence.results[0].isError, true)
+        assert.equal(evidence.results[0].call_id, id)
+        extraChecks.push('native pre-dispatch failure exported without a synthetic result')
+        const names = ctx.tools.getAll().map(tool => tool.name).sort()
+        disposeRoot()
+        disposeRoot = undefined
+        const { ToolStep } = await import(pathToFileURL(join(modules, '@deepseek-ai/dsh-tools/lib/pipeline.js')).href)
+        const failedCall = await verifyPtc(ctx, host, ToolStep, cwd, initialCwd, names)
+        disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
+        await checkPtcExport(call, cwd, failedCall)
+        extraChecks.push('PTC registry declares all 19 signatures', 'PTC binding dispatch with an in-memory driver',
+          'PTC failed subcall export uses the exact host-generated ID')
+      }
       await mounted.dispose()
       assert.equal(ctx.tools.getAll().length, 0)
       assert.equal((await ctx.skills.list({ cwd })).length, 0)
@@ -193,14 +258,23 @@ async function verify(hostModules) {
       return {
         ok: true, version: manifest.version, pluginRoot, runtime, compatibility, peers,
         profile_source: installedHome ? 'cli-install' : 'linked',
-        checks: ['host compatibility without exemptions', 'verified DSH compatibility boundaries', 'prior manifest boundaries', 'disposable profile loaded bundle patch', 'SDK peers resolved from host', '19 tools registered', '3 skills registered and loaded', 'system prompt assembled', 'native root registry scenario/build/topology calls', 'native root registry offline VRP lookup', 'blueprint generation and addressing-only CLI preview', 'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing', 'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence', 'native root registry cancellation retains unconfirmed evidence without sending next command', 'plugin unload cleanup'],
+        checks: [
+          'host compatibility without exemptions', 'verified DSH compatibility boundaries', 'prior manifest boundaries',
+          'disposable profile loaded bundle patch', 'SDK peers resolved from host', '19 tools registered',
+          '3 skills registered and loaded', 'system prompt assembled', 'native root registry scenario/build/topology calls',
+          'native root registry offline VRP lookup', 'blueprint generation and addressing-only CLI preview',
+          'device-level dry_run rejected', 'misspelled command assertion rejected', 'in-place topology edits rejected',
+          'ok:false propagated as host error with evidence', 'invalid arguments rejected before writing',
+          'diagnostic lossless output and failure evidence', 'GUI preflight error preserves structured no-input evidence',
+          'native root registry cancellation retains unconfirmed evidence without sending next command', ...extraChecks, 'plugin unload cleanup',
+        ],
         evidence_export_verified: { exact_operation_id: true, exact_call_id: true, failure_body_preserved: true, operation_id_in_outer_error: true },
         limits: ['Isolated host services; does not open or modify a user profile.', 'Does not call a model, open eNSP, or certify device business.'],
       }
     } finally { if (typeof disposeRoot === 'function') disposeRoot(); else disposeRoot?.dispose?.() }
   } finally {
     try { for (const fiber of fibers.reverse()) await fiber.dispose() }
-    finally { await rm(cwd, { recursive: true, force: true, maxRetries: 3 }) }
+    finally { await scratch.dispose() }
   }
 }
 

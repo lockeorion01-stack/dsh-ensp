@@ -1,6 +1,6 @@
 """Render the two lab deliverables with python-docx.
 
-Usage: python make_docs.py <manifest.json>
+Usage: python make_docs.py <manifest.json> (use - to read the manifest from stdin)
 
 Manifest shape::
 
@@ -118,7 +118,7 @@ def _is_blank(paragraph):
     still counts as a slot, otherwise every screenshot slides down to the next
     plain empty line (or past the next heading).
     """
-    if paragraph.text.strip():
+    if paragraph.text.strip() or any((node.text or "").strip() for node in paragraph._p.iter(qn("w:t"))):
         return False
     return not _has_picture(paragraph)
 
@@ -182,12 +182,13 @@ def _doc_stats(path):
     doc = Document(path)
     paragraphs = doc.paragraphs
     pictures = sum(1 for _ in doc.element.body.iter(A_BLIP))
-    return {"paragraphs": len(paragraphs),
-            "textParagraphs": sum(1 for par in paragraphs if par.text.strip()),
-            "images": pictures}
+    text = [node.text for node in doc.element.body.iter(qn("w:t")) if node.text and node.text.strip()]
+    return ({"paragraphs": len(paragraphs),
+             "textParagraphs": sum(1 for par in paragraphs if par.text.strip()),
+             "images": pictures}, text)
 
 
-def fill_template(template_path, out_path, sections, width_cm=13.5):
+def fill_template(template_path, out_path, sections, width_cm=13.5, verify=True):
     """Copy the teacher's document and drop screenshots into its blank slots."""
     if not os.path.exists(template_path):
         raise SystemExit("missing template: %s" % template_path)
@@ -198,7 +199,9 @@ def fill_template(template_path, out_path, sections, width_cm=13.5):
     for section in sections:
         key = _anchor_key(section)
         images = [image for image in section.get("images", []) if image.get("path")]
-        if key and images:
+        if images and not key:
+            raise SystemExit("template images require a heading or anchor")
+        if images:
             wanted.append((key, images, section.get("width_cm", width_cm)))
 
     index = {}
@@ -207,7 +210,9 @@ def fill_template(template_path, out_path, sections, width_cm=13.5):
         for key, _images, _width in wanted:
             if key in index:
                 continue
-            if any(line.startswith(key) for line in lines):
+            # A numeric step must not match the leading digits of a later step.
+            if any(line.startswith(key) and not (key[-1].isdigit() and line[len(key):len(key)+1].isdigit())
+                   for line in lines):
                 index[key] = i
     # "#pic2" anchors on the 2nd picture of the template: that is how a screenshot
     # is put right under the reference topology figure, which has no caption line.
@@ -247,25 +252,26 @@ def fill_template(template_path, out_path, sections, width_cm=13.5):
                 anchor._p.addnext(new_p)
                 target = Paragraph(new_p, anchor._parent)
             anchor = target
-            _fill_slot(target, path, width)
+            _fill_slot(target, path, image.get("width_cm", width))
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    if os.path.exists(out_path):
-        os.remove(out_path)
-    doc.save(out_path)
-    template_stats = _doc_stats(template_path)
-    output_stats = _doc_stats(out_path)
-    verification = {
+    with open(out_path, "xb") as handle:
+        doc.save(handle)
+    count = sum(len(images) for _k, _i, images, _w in order)
+    result = {"output": out_path, "anchors": len(order), "images": count}
+    if not verify:
+        return result
+    template_stats, original = _doc_stats(template_path)
+    output_stats, generated = _doc_stats(out_path)
+    result["verification"] = {
         "template": template_stats,
         "output": output_stats,
         "addedImages": output_stats["images"] - template_stats["images"],
-        "textUnchanged": template_stats["textParagraphs"] == output_stats["textParagraphs"],
-        "ok": (template_stats["textParagraphs"] == output_stats["textParagraphs"]
-               and output_stats["images"] >= template_stats["images"]),
+        "textUnchanged": original == generated,
+        "ok": (original == generated and template_stats["textParagraphs"] == output_stats["textParagraphs"]
+               and output_stats["images"] == template_stats["images"] + count),
     }
-    return {"output": out_path, "anchors": len(order),
-            "images": sum(len(images) for _k, _i, images, _w in order),
-            "verification": verification}
+    return result
 
 
 def build(manifest, out_path):
@@ -273,7 +279,7 @@ def build(manifest, out_path):
         if not manifest.get("template"):
             raise SystemExit("template mode needs a template path")
         return fill_template(manifest["template"], out_path, manifest.get("sections", []),
-                             manifest.get("width_cm", 13.5))
+                             manifest.get("width_cm", 13.5), manifest.get("verify", True))
     captioned = manifest.get("mode", "captioned") == "captioned"
     doc = Document()
     section = doc.sections[0]
@@ -354,17 +360,19 @@ def build(manifest, out_path):
             add_body(doc, note, size=9.5, italic=True)
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    if os.path.exists(out_path):
-        os.remove(out_path)
-    doc.save(out_path)
+    with open(out_path, "xb") as handle:
+        doc.save(handle)
     return out_path
 
 
 def main():
     if len(sys.argv) < 2:
         raise SystemExit("usage: make_docs.py <manifest.json>")
-    with open(sys.argv[1], "r", encoding="utf-8") as handle:
-        manifest = json.load(handle)
+    if sys.argv[1] == "-":
+        manifest = json.load(sys.stdin)
+    else:
+        with open(sys.argv[1], "r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
     out = manifest.get("output")
     if not out:
         raise SystemExit("manifest needs an output path")

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, mkdir, access, realpath, symlink } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, mkdir, access, realpath } from 'node:fs/promises'
+import { temporaryTree } from '../scripts/temporary-tree.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -163,10 +164,10 @@ test('generated lab plans preview through the real registry and never overwrite 
 })
 
 test('MCP/DSH shared handlers expose rich scenarios and exclusive scenario topology generation', async t => {
-  const root = await workspace(t)
+  const { root, link } = await temporaryTree('ensp-scenario-', t)
   const target = join(root, 'lab'), dir = join(root, 'workspace-alias')
   await mkdir(target)
-  await symlink(target, dir, process.platform === 'win32' ? 'junction' : 'dir')
+  await link(target, dir)
   const registry = createRegistry({ workspace: dir })
   const call = (name, args) => registry.tools.find(tool => tool.name === name).handler(args, registry.exec)
   const scenarios = JSON.parse((await call('ensp_scenarios', {})).data)

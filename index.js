@@ -11,7 +11,7 @@ export const name = 'ensp-fusion'
 export function apply(ctx, config = Config({})) {
   applyBase(ctx, config)
   const extra = [...createFusionTools(config), ...createReliabilityTools(config)]
-  for (const tool of extra) ctx.tools.register(instrumentTool(tool, config))
+  for (const tool of extra) ctx.tools.register(instrumentTool(tool, config, ctx))
   installOutcomeAdapter(ctx, ['ensp_status', 'ensp_gui', 'ensp_shot', 'ensp_capture', 'ensp_topo', 'ensp_cli', 'ensp_labtest', 'ensp_doc', 'ensp_ref', ...extra.map(tool => tool.name)])
   if (config.registerSkill && ctx.skills?.register) {
     for (const [name, description] of [

@@ -3,6 +3,27 @@ import assert from 'node:assert/strict'
 import {evaluateBusinessEvidence,evaluateStability,evaluateIsolation} from '../lib/business-evidence.js'
 const flow={source:'10.77.0.10',target:'10.77.0.100',protocol:'http',port:80}
 const observation={...flow,completed:true,reached:true}
+test('blank or equivalent sources, empty windows and missing proof cannot certify isolation', () => {
+ for (const change of [
+  e => { e.restricted[0].control.source = ' ' },
+  e => { e.restricted[0].control.source = flow.source + ' ' },
+  e => { e.restricted[0].control.window = e.restricted[0].window = e.denial.windows[0] = ' ' },
+  e => { e.denial.evidence = ' \t ' },
+  e => {
+    for (const row of [e.flow, ...e.baseline, ...e.restricted, ...e.restored, e.denial]) row.source = '2001:db8::1'
+    e.restricted[0].control.source = '2001:0db8:0:0:0:0:0:1'
+  },
+ ]) {
+  const e = structuredClone(evidence())
+  change(e)
+  assert.equal(evaluateIsolation(e).status, 'INCONCLUSIVE')
+ }
+ for (const key of ['source', 'target']) assert.throws(() => evaluateIsolation({flow:{...flow,[key]:' '}}), /flow/)
+})
+test('stability refuses totals that cannot be represented exactly', () => {
+ const sample = {completed:true, transmitted:Number.MAX_SAFE_INTEGER, received:Number.MAX_SAFE_INTEGER, loss_percent:0}
+ assert.throws(() => evaluateStability({samples:[sample, sample]}), /safe integer/)
+})
 function evidence(){return {flow,baseline:[observation],restored:[observation],restricted:[{...observation,reached:false,window:'test-1',control:{...observation,source:'10.77.0.11',window:'test-1'}}],denial:{...flow,windows:['test-1'],rule:'acl 3099 rule 5',before:0,after:1,evidence:'deny-counter.txt'}}}
 test('restricted successful HTTP cannot pass even with accepted ACL and successful restoration',()=>{
  const e=evidence();e.restricted[0].reached=true

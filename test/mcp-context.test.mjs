@@ -162,7 +162,8 @@ test('tool ok=false is an MCP error, retains details, and cannot replace the las
     assert.ok(registered, `${name} must be registered`)
     registered.handler = async () => ({ ok: false, reason: 'offline simulated failure' })
     assert.equal((await call(server, 'tools/call', { name })).result.isError, true)
-    for (const value of [{ ok: true }, { ok: 0 }, { ok: 'false' }, {}]) {
+    const success = name === 'ensp_labtest' ? { ok: true, rows: [{ status: 'PASS' }] } : { ok: true }
+    for (const value of [success, { ok: 0 }, { ok: 'false' }, {}]) {
       registered.handler = async () => value
       assert.equal((await call(server, 'tools/call', { name })).result.isError, value.ok !== true)
     }

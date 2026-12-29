@@ -24,6 +24,24 @@ test('same version with altered content or stale runtime root cannot pass instal
   const now = Date.now(), observedAt = new Date(now).toISOString()
   assert.equal((await checkInstalled({ manifest, installedRoot: root, runtimeStatus: { build: first.disk_build } })).runtime.status, 'STALE_OR_UNDATED')
   assert.equal((await checkInstalled({ manifest, installedRoot: root, now, runtimeStatus: { build: first.disk_build, observedAt } })).runtime.verified, true)
+  for (const change of [{name:'other-package'}, {version:'0.0.0-stage'}, {algorithm:'unknown'}]) {
+    const report = await checkInstalled({manifest, installedRoot:root, now, runtimeStatus:{build:{...first.disk_build,...change},observedAt}})
+    assert.equal(report.ok,false)
+    assert.equal(report.runtime.status,'DIFFERENT_OR_INVALID')
+  }
+  for (const change of [{name:'other-package'}, {version:'0.0.0-stage'}]) {
+    const report = await checkInstalled({manifest:{...manifest,...change},installedRoot:root})
+    assert.equal(report.ok,false)
+    assert(report.differences.some(entry=>entry.reason==='identity'))
+  }
+  const observation = {build:first.disk_build,observedAt}
+  for (const runtimeStatus of [{...observation,ok:false},{value:observation,isError:true},{...observation,execution:{status:'unconfirmed'}}]) {
+    assert.equal((await checkInstalled({manifest,installedRoot:root,now,runtimeStatus})).runtime.verified,false)
+  }
+  for (const path of ['lib/../index.js','./index.js','lib//required.js','index.js:alternate']) {
+    const file = {...manifest.files[0],path}
+    await assert.rejects(checkInstalled({manifest:{...manifest,files:[file]},installedRoot:root}),/invalid/)
+  }
   for (const observation of [new Date(now - 300001).toISOString(), new Date(now + 10000).toISOString(), 'bad-time']) {
     const invalid = await checkInstalled({ manifest, installedRoot: root, now, runtimeStatus: { build: first.disk_build, observedAt: observation } })
     assert.equal(invalid.runtime.verified, false)

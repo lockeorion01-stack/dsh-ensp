@@ -78,15 +78,18 @@ test('cancellation between commands confirms stop and releases the console after
 })
 
 test('one total deadline bounds multiple command waits and blocks the unsent suffix', async t => {
+  // A busy worker must have time to open the session and dispatch the second
+  // command. The total budget stays well below the 5 s per-command timeout.
+  const timeoutMs = 1500
   const peer = await tcpPeer(t, (line, socket) => { if (!line) socket.write('<R1>'); else if (line === 'first') setTimeout(() => socket.write('<R1>'), 70) })
   const tool = instrumentTool({ name: 'ensp_cli', async execute(args, exec) {
     const session = new VrpSession({ ...executionOptions(exec), port: args.port, commandTimeoutMs: 5000 })
     try { await session.open(); return await session.run(['first', 'second', 'never']) } finally { session.close() }
-  } }, { diagnosticLogging: false, timeoutMs: 500 })
+  } }, { diagnosticLogging: false, timeoutMs })
   const started = performance.now(), result = await tool.execute({ port: peer.port })
-  assert(performance.now() - started < 1200)
-  assert.equal(result.ok, false); assert.equal(result.execution.status, 'unconfirmed')
   assert.deepEqual(peer.seen, ['', 'first', 'second'])
+  assert(performance.now() - started < timeoutMs + 1500)
+  assert.equal(result.ok, false); assert.equal(result.execution.status, 'unconfirmed')
 })
 
 test('MCP cancellation targets one request and removes mappings on every outcome', async () => {

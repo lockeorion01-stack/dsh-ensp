@@ -8,6 +8,22 @@ import { tmpdir } from 'node:os'
 import { instrumentTool } from '../lib/operation-context.js'
 import { openExecutionLog } from '../lib/execution-events.js'
 
+test('short inline credentials never corrupt execution identity, status or structured JSON', async () => {
+  const tool = instrumentTool({ name: 'ensp_wait', execute: async () => ({
+    ok: true, data: JSON.stringify({ ok: true, converged: true, output: 'secret a' }),
+  }) }, { diagnosticLogging: false })
+  for (const password of ['a','s','e','true','"']) {
+    const value = await tool.execute({ password })
+    assert.equal(value.execution.status, 'success')
+    assert.equal(value.execution.tool, 'ensp_wait')
+    assert.match(value.execution.build_fingerprint, /^[a-f\d]{64}$/u)
+    assert.match(value.execution.operation_id, /^[a-f\d-]{36}$/u)
+    const payload = JSON.parse(value.data)
+    assert.equal(payload.converged, true)
+    assert(!payload.output.includes(password))
+  }
+})
+
 test('concurrent operations retain separate IDs and log only whitelisted metadata', async t => {
   const root = await mkdtemp(join(tmpdir(), 'ensp-context-')); t.after(() => rm(root, { recursive: true, force: true }))
   const tool = instrumentTool({ name: 'ensp_cli', async execute(args, exec) {

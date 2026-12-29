@@ -1,9 +1,9 @@
 import { createDeviceRunner, isReadOnlyCommand, matchExpect } from './lib/device-execution.js'
 import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { cleanUnusedProbes, publishDocuments, reportText } from './lib/document-output.js'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,13 +21,13 @@ import { readRecoveryPlan, listChangeJournals } from './lib/change-journal.js'
 import { createRedactor, credentialValues, redactValue } from './lib/redaction.js'
 import { waitDevicesReady } from './lib/device-ready.js'
 import { buildInfo } from './lib/build-info.js'
-import { instrumentTool } from './lib/operation-context.js'
+import { instrumentTool, sessionWorkspace } from './lib/operation-context.js'
 import { hydrateInputs } from './lib/credential-input.js'
 import { normalizeGuiSteps, GUI_STEP_SCHEMA } from './lib/gui-contract.js'
 import { validateLabPlan, runLabTest, renderLabReports } from './lib/lab-test.js'
 import { lookupVrpCommands, prepareReferenceRequest } from './lib/vrp-command-lookup.js'
 import {
-  describeDevices, parseTopo, readTopo, renameDevice, renumberComPorts,
+  describeDevices, parseTopo, readTopo, renameDevices, renumberComPorts,
   setComPort, setDeviceIpv4, suggestNames, writeTopo, validateTopoConsolePorts, validateNativeEndpointSettings,
 } from './lib/topo.js'
 
@@ -124,11 +124,6 @@ function readSkillDefinition(path) {
     throw new Error(`dsh-ensp: skill requires name and description at ${path}`)
   }
   return { name: nameMatch[1].trim(), description: descriptionMatch[1].trim(), content: match[2].trim() }
-}
-
-function sessionWorkspace(exec) {
-  const cwd = exec?.agent?.session?.header?.cwd
-  return resolve(typeof cwd === 'string' && cwd.trim() !== '' ? cwd : process.cwd())
 }
 
 function isWithin(root, target) {
@@ -467,14 +462,19 @@ async function fileDigest(path) {
  */
 const runOnDevice = createDeviceRunner({ resolveWorkspacePath, prepareOutput, ensureDeviceWindow })
 
-function statSyncSafe(path) {
-  try {
-    return statSync(path).mtimeMs
-  } catch (error) {
-    return 0
-  }
+async function runDocumentHelper(python, argv, input, exec) {
+  checkControl(executionOptions(exec))
+  const token = exec.operation?.control.dispatch()
+  const run = await runProcess(python, argv, {
+    input, env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    timeoutMs: remainingTime(executionOptions(exec), 120000), signal: exec.signal, maxOutputBytes: 1024 * 1024,
+  })
+  exec.operation?.control.observe(token)
+  checkControl(executionOptions(exec))
+  if (run.code !== 0) throw new Error(`document helper failed: ${run.stderr.trim() || run.stdout.trim()}`)
+  try { return JSON.parse(run.stdout.trim()) }
+  catch { throw new Error('document helper returned invalid JSON') }
 }
-
 function createTools(config, bridgeRoot) {
   const tools = []
 
@@ -1199,12 +1199,10 @@ function createTools(config, bridgeRoot) {
       const notes = []
       if (args.dry_run !== undefined && typeof args.dry_run !== 'boolean') throw new Error('dry_run must be boolean')
       if (args.list_changes !== undefined) {
-        if (['commands', 'devices', 'recover_from'].some(key => args[key] !== undefined)) throw new Error('list_changes cannot combine with execution arguments')
         const root = await resolveWorkspacePath(args.list_changes, exec, config, { mustExist: true, kind: 'list_changes' })
         return { port: 0, prompt: '', results: [], notes: ['Journal inventory only; no console connection.'], ok: true, changes: listChangeJournals(root) }
       }
       if (args.recover_from !== undefined) {
-        if (['commands', 'devices', 'port', 'device', 'recovery_commands'].some(key => args[key] !== undefined)) throw new Error('recover_from cannot override the recorded target or commands')
         const source = await resolveWorkspacePath(args.recover_from, exec, config, { mustExist: true, kind: 'recover_from' })
         const plan = readRecoveryPlan(source)
         args = { ...args, ...plan, save: args.save ?? false, change_dir: args.change_dir ?? dirname(dirname(source)) }
@@ -1308,7 +1306,7 @@ function createTools(config, bridgeRoot) {
       checkControl(executionOptions(exec))
       if (typeof args.report_prefix !== 'string' || !args.report_prefix.trim()) throw new Error('report_prefix must be a non-empty string')
       const planPath = await resolveWorkspacePath(args.plan_path, exec, config, { mustExist: true, kind: 'plan_path' })
-      const plan = await hydrateInputs(JSON.parse(await readFile(planPath, 'utf8')), (path, kind) => resolveWorkspacePath(resolve(dirname(planPath), path), exec, config, { mustExist: true, kind }))
+      const plan = await hydrateInputs(JSON.parse((await readFile(planPath, 'utf8')).replace(/^\uFEFF/u, '')), (path, kind) => resolveWorkspacePath(resolve(dirname(planPath), path), exec, config, { mustExist: true, kind }))
       validateLabPlan(plan)
       const devices = plan.topology_path
         ? (await readTopo(await resolveWorkspacePath(resolve(plan.topology_base === 'workspace' ? sessionWorkspace(exec) : dirname(planPath), plan.topology_path), exec, config, { mustExist: true, kind: 'topology_path (resolved from topology_base; use workspace or plan)' }))).devices
@@ -1341,7 +1339,9 @@ function createTools(config, bridgeRoot) {
     parameters: {
       topology_path: { type: 'string', required: true, description: 'Existing .topo file inside the workspace.' },
       action: { type: 'string', required: true, description: 'list | suggest-names | rename | set-ip | set-ports | layout-inspect | layout-preview | layout-apply. Layout uses estimated geometry. Apply requires a fresh .topo out_path.' },
-      renames: { type: 'array', items: { type: 'object', additionalProperties: true }, description: 'For rename: [{from, to}].' },
+      renames: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
+        from: { type: 'string', required: true }, to: { type: 'string', required: true },
+      } }, description: 'For rename: [{from, to}]. All names resolve against the original topology.' },
       device: { type: 'string', description: 'For set-ip: device name.' },
       ip: { type: 'string' },
       mask: { type: 'string' },
@@ -1397,7 +1397,7 @@ function createTools(config, bridgeRoot) {
       } else if (action === 'rename') {
         const renames = Array.isArray(args.renames) ? args.renames : []
         if (renames.length === 0) throw new Error('rename needs renames: [{from, to}]')
-        for (const item of renames) text = renameDevice(text, String(item.from), String(item.to))
+        text = renameDevices(text, renames)
       } else if (action === 'set-ip') {
         if (!args.device) throw new Error('set-ip needs device')
         text = setDeviceIpv4(text, String(args.device), { ip: args.ip, mask: args.mask, gateway: args.gateway })
@@ -1413,8 +1413,9 @@ function createTools(config, bridgeRoot) {
         const out = args.out_path
           ? await resolveWorkspacePath(args.out_path, exec, config, { kind: 'out_path' })
           : join(dirname(path), `${basename(path, '.topo')}.edited.topo`)
+        if (extname(out).toLowerCase() !== '.topo') throw Error('out_path must end in .topo')
         await prepareOutput(out, args.allow_overwrite === true, 'out_path')
-        await writeTopo(out, text, { encoding: parsed.encoding, bom: parsed.bom, flag: args.allow_overwrite === true ? 'w' : 'wx',
+        await writeTopo(out, text, { sourcePath: path, encoding: parsed.encoding, bom: parsed.bom, flag: args.allow_overwrite === true ? 'w' : 'wx',
           pythonConfig: config, ...executionOptions(exec) })
         written = out
         notes.push('eNSP 需要在关闭该拓扑后重新打开，改动才会显示。')
@@ -1445,7 +1446,7 @@ function createTools(config, bridgeRoot) {
       path: { type: 'string', description: 'Required for document: reference file inside the workspace (.docx / .pptx / .txt / .md).' },
       out: { type: 'string', description: 'For document: output path, defaulting to a .txt beside the source.' },
       preview_chars: { type: 'integer', description: 'How many characters of the dump to return inline; defaults to 1200.' },
-      allow_overwrite: { type: 'boolean', description: 'Re-dump even if the .txt already exists and is newer; defaults to false (cache hit).' },
+      allow_overwrite: { type: 'boolean', description: 'Allow replacement of an existing .txt output. Default false reuses fresh text and refuses stale-file replacement. The source is always protected.' },
     },
     output: {
       schema: {
@@ -1476,35 +1477,32 @@ function createTools(config, bridgeRoot) {
       if (request.action === 'commands') return lookupVrpCommands(request)
       const notes = []
       const source = await resolveWorkspacePath(args.path, exec, config, { mustExist: true, kind: 'reference file' })
+      const sourceInfo = await assertRegularFile(source, 'reference file')
+      const extension = extname(source).toLowerCase()
+      if (!['.docx', '.pptx', '.md', '.txt'].includes(extension)) throw new Error('unsupported reference file type')
+      if (args.preview_chars < 0) throw new Error('preview_chars must be non-negative')
       const base = basename(source).replace(/\.[^.]+$/u, '')
       const out = args.out
         ? await resolveWorkspacePath(args.out, exec, config, { kind: 'out' })
-        : join(dirname(source), `${base}.txt`)
-      const cached = existsSync(out) && statSyncSafe(out) >= statSyncSafe(source)
+        : extension === '.txt' ? source : join(dirname(source), `${base}.txt`)
+      if (extname(out).toLowerCase() !== '.txt') throw new Error('reference output must be a .txt file')
+      const cached = existsSync(out) && (await assertRegularFile(out, 'reference output')).mtimeMs >= sourceInfo.mtimeMs
       if (cached && args.allow_overwrite !== true) {
-        const text = readFileSync(out, 'utf8')
-        notes.push('已有更新的文本版本，直接复用（要强制重转传 allow_overwrite:true）。')
+        const text = await readFile(out, 'utf8')
+        notes.push(out === source ? '直接读取原始文本。' : '复用已有文本。需要强制转换时传 allow_overwrite:true。')
         return lossless({
-          out, kind: extname(source).replace('.', ''), chars: text.length,
+          out, kind: extension.slice(1), chars: text.length,
           lines: text.split('\n').length, cached: true,
-          preview: text.slice(0, Number(args.preview_chars ?? 1200)), notes,
+          preview: text.slice(0, args.preview_chars ?? 1200), notes,
         })
       }
-      const python = await resolveDocsPython(config, notes)
-      const token = exec.operation?.control.dispatch()
-      const run = await runProcess(python, [REF_SCRIPT, source, out], { timeoutMs: remainingTime(executionOptions(exec), 120000), signal: exec.signal })
-      exec.operation?.control.observe(token)
-      checkControl(executionOptions(exec))
-      if (run.code !== 0) {
-        throw new Error(`reference dump failed: ${run.stderr.trim() || run.stdout.trim()}`)
-      }
-      let parsed = {}
-      try {
-        parsed = JSON.parse(String(run.stdout ?? '').trim().split('\n').pop() ?? '{}')
-      } catch (error) {
-        parsed = {}
-      }
-      const text = readFileSync(out, 'utf8')
+      const parsed = await publishDocuments([out], [source], args.allow_overwrite === true, async ([staged]) => {
+        const python = await resolveDocsPython(config, notes)
+        const result = await runDocumentHelper(python, [REF_SCRIPT, source, staged], undefined, exec)
+        if (result?.out !== staged || !result.kind) throw new Error('reference helper returned no output metadata')
+        return result
+      }, () => checkControl(executionOptions(exec)))
+      const text = await readFile(out, 'utf8')
       notes.push('后续直接读这个 .txt，不要再来回转 docx/pptx。')
       return lossless({
         out,
@@ -1530,14 +1528,14 @@ function createTools(config, bridgeRoot) {
         description: 'Ordered sections: {heading, paragraphs?, commands?, images:[{path, caption?, width_cm?}], anchor?}. In the bare copy only heading + images survive. With template_path the heading (or anchor) must start with the template line it belongs under, e.g. "步骤3".',
         items: { type: 'object', additionalProperties: true },
       },
-      template_path: { type: 'string', description: 'Original task .docx for the bare copy. Its paragraphs are preserved byte for byte; screenshots fill the blank lines under each 步骤N.' },
+      template_path: { type: 'string', description: 'Original task .docx for the bare copy. Verify body text and added pictures under each step.' },
       subtitle: { type: 'string', description: 'Line under the title (name / class / date).' },
       credentials: { type: 'array', items: { type: 'object', additionalProperties: true }, description: 'Password table rows: {item, value}.' },
-      include_sensitive_credentials: { type: 'boolean', description: 'Default false: mask credential table values. Set true only for a user-requested sensitive deliverable; inline input can still be recorded by the host.' },
+      include_sensitive_credentials: { type: 'boolean', description: 'Default false masks listed credentials in generated text and common configuration secrets. Images and template text are not scrubbed. Set true only for a user-requested sensitive deliverable.' },
       notes: { type: 'array', items: { type: 'string' }, description: 'Closing notes (captioned copy only).' },
       file_stem: { type: 'string', description: 'Base file name; defaults to the sanitized title.' },
       verify: { type: 'boolean', description: 'Compare the bare copy against template_path (paragraphs / non-empty text / pictures) and return verification; defaults to true when template_path is given.' },
-      clean_probe: { type: 'boolean', description: 'Delete leftover _*.png probe screenshots next to the images used (they are never referenced); defaults to true.' },
+      clean_probe: { type: 'boolean', description: 'Default false. When true remove only unused _probe-*.png/jpg/jpeg files in image directories after successful generation.' },
       allow_overwrite: { type: 'boolean' },
     },
     output: {
@@ -1556,102 +1554,41 @@ function createTools(config, bridgeRoot) {
       render: (_args, value) => renderJson(value),
     },
     async execute(args, exec) {
-      const bridge = bridgeRoot.forOperation(exec.operation)
-      checkControl(executionOptions(exec))
+      const check = () => checkControl(executionOptions(exec))
+      check()
       const notes = []
       const dir = await resolveWorkspacePath(args.output_dir, exec, config, { kind: 'output_dir' })
-      await mkdir(dir, { recursive: true })
-      const stem = (args.file_stem ?? args.title ?? '实验报告').replace(/[\\/:*?"<>|]/gu, '_')
+      const report = reportText(args)
+      const stem = (args.file_stem ?? report.title).replace(/[\\/:*?"<>|]/gu, '_')
       const captionedOut = join(dir, `${stem}-说明版.docx`)
       const bareOut = join(dir, `${stem}-纯截图版.docx`)
-      if (args.allow_overwrite !== true) {
-        if (existsSync(captionedOut)) throw new Error(`captioned report already exists: ${captionedOut}`)
-        if (existsSync(bareOut)) throw new Error(`bare report already exists: ${bareOut}`)
-      }
-      const sections = []
-      for (const section of Array.isArray(args.sections) ? args.sections : []) {
-        const images = []
-        for (const image of Array.isArray(section.images) ? section.images : []) {
-          if (!image || typeof image.path !== 'string' || !image.path.trim()) continue
-          // Relative paths are relative to the workspace, not to the python cwd.
-          const resolved = await resolveWorkspacePath(image.path, exec, config, { mustExist: true, kind: 'image path' })
-          images.push({ ...image, path: resolved })
+      const paths = []
+      for (const section of report.sections) {
+        for (const image of section.images) {
+          image.path = await resolveWorkspacePath(image.path, exec, config, { mustExist: true, kind: 'image path' })
+          await assertRegularFile(image.path, 'image')
+          paths.push(image.path)
         }
-        sections.push({ ...section, images })
       }
-      let template = ''
-      if (args.template_path) {
-        template = await resolveTemplatePath(args.template_path, exec, config, notes)
-      }
-      const manifestBase = {
-        title: args.title,
-        subtitle: args.subtitle,
-        credentials: args.credentials?.map(row => ({ item: String(row.item ?? ''), value: args.include_sensitive_credentials === true ? String(row.value ?? '') : '[REDACTED]' })),
-        notes: args.notes,
-        sections,
-      }
+      const images = paths.length
+      const template = args.template_path ? await resolveTemplatePath(args.template_path, exec, config, notes) : ''
+      const inputs = template ? [...paths, template] : paths
       const python = await resolveDocsPython(config, notes)
-      const dirWork = await mkdtemp(join(tmpdir(), 'dsh-ensp-doc-'))
-      const built = []
-      for (const [mode, out] of [['captioned', captionedOut], ['bare', bareOut]]) {
-        checkControl(executionOptions(exec))
-        const manifest = { ...manifestBase, mode, output: out }
-        if (mode === 'bare' && template) {
-          manifest.mode = 'template'
-          manifest.template = template
-        }
-        const manifestPath = join(dirWork, `${mode}.json`)
-        await writeFile(manifestPath, JSON.stringify(manifest, null, 1), 'utf8')
-        const token = exec.operation?.control.dispatch()
-        const run = await runProcess(python, [DOCS_SCRIPT, manifestPath], { timeoutMs: remainingTime(executionOptions(exec), 120000), signal: exec.signal })
-        exec.operation?.control.observe(token)
-        checkControl(executionOptions(exec))
-        if (run.code !== 0) {
-          throw new Error(`document build failed (${mode}): ${run.stderr.trim() || run.stdout.trim()}`)
-        }
-        let parsed = null
-        try {
-          parsed = JSON.parse(String(run.stdout ?? '').trim().split('\n').pop() ?? 'null')
-        } catch (error) {
-          parsed = null
-        }
-        built.push({ mode, out, result: parsed })
-      }
-      const images = sections.reduce((sum, section) => sum + (section.images?.length ?? 0), 0)
-      const bareRun = built.find((item) => item.mode === 'bare')
-      let verification
-      if (bareRun?.result?.verification) {
-        verification = bareRun.result.verification
-        if (verification.ok === false) {
-          notes.push(`纯截图版与模板不一致：模板 ${verification.template.textParagraphs} 个非空段 / ${verification.template.images} 张图，`
-            + `产出 ${verification.output.textParagraphs} 个非空段 / ${verification.output.images} 张图——正文可能被改动。`)
-        }
-      } else if (template) {
-        notes.push('模板模式没有返回结构校验结果（python-docx 版本可能过旧）。')
-      }
-      const cleaned = []
-      if (args.clean_probe !== false) {
-        const dirs = new Set(sections.flatMap((section) => (section.images ?? []).map((image) => dirname(image.path))))
-        for (const folder of dirs) {
-          let entries = []
-          try {
-            entries = await readdir(folder, { withFileTypes: true })
-          } catch (error) {
-            continue
-          }
-          for (const entry of entries) {
-            if (!entry.isFile() || !entry.name.startsWith('_') || !/\.(png|jpe?g)$/iu.test(entry.name)) continue
-            const full = join(folder, entry.name)
-            try {
-              await rm(full, { force: true })
-              cleaned.push(full)
-            } catch (error) {
-              // best effort only
-            }
+      const verification = await publishDocuments([captionedOut, bareOut], inputs, args.allow_overwrite === true, async files => {
+        const verify = args.verify !== false
+        let evidence
+        for (const [i, mode] of ['captioned', template ? 'template' : 'bare'].entries()) {
+          const manifest = { ...report, mode, output: files[i], template, verify }
+          const result = await runDocumentHelper(python, [DOCS_SCRIPT, '-'], JSON.stringify(manifest), exec)
+          if (result?.output !== files[i] || result.images !== images) throw new Error(`invalid image count or output (${mode})`)
+          if (mode === 'template' && verify) {
+            evidence = result.verification
+            if (evidence?.ok !== true || evidence.addedImages !== images) throw new Error('template text or image verification failed')
           }
         }
-        if (cleaned.length > 0) notes.push(`清理了 ${cleaned.length} 张 \`_\` 开头的过程截图。`)
-      }
+        return evidence
+      }, check)
+      const cleaned = args.clean_probe === true ? await cleanUnusedProbes(paths, notes, check) : []
       return lossless({ captioned: captionedOut, bare: bareOut, images, verification, cleaned, notes })
     },
   }))
@@ -1696,7 +1633,8 @@ async function listInstalledEnsp(config) {
 
 async function resolveDocsPython(config, notes) {
   const explicit = (config.docsPythonExecutable ?? '').trim()
-  if (explicit && existsSync(explicit)) return explicit
+  const configured = explicit || config.pythonExecutable?.trim() || process.env.ENSP_PYTHON?.trim()
+  if (configured) return configured
   const home = process.env.USERPROFILE ?? process.env.HOME ?? ''
   const runtimeRoot = home ? join(home, '.dsh', 'dsh-runtimes') : ''
   if (runtimeRoot) {
@@ -1738,7 +1676,7 @@ export function apply(ctx, config) {
       text: PROMPT_SECTION,
     })
   }
-  for (const tool of createTools(config, bridge)) ctx.tools.register(instrumentTool(tool, config))
+  for (const tool of createTools(config, bridge)) ctx.tools.register(instrumentTool(tool, config, ctx))
 }
 
 export { PROMPT_SECTION, BRIDGE_PATH, DOCS_SCRIPT }

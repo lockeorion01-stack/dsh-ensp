@@ -20,17 +20,24 @@ export function startStdio({ onMessage, onClose, onError, onQueued, onClosing,
   let pendingBytes = 0
   let writeFailed = false
   let lastWrite = Promise.resolve()
+  let releaseWriter
+  const writerClosed = new Promise(resolve => { releaseWriter = resolve })
+  const onWriteFailure = () => {
+    if (writeFailed) return
+    writeFailed = true
+    releaseWriter()
+    input.destroy()
+  }
   const send = payload => {
-    if (writeFailed || output.destroyed) return
+    if (writeFailed || output.destroyed) return onWriteFailure()
     let json = JSON.stringify(payload)
     if (Buffer.byteLength(json) > RESPONSE_BYTES) {
       json = JSON.stringify(errorMessage(payload.id ?? null, -32000, 'response exceeds the stdio byte limit'))
     }
-    lastWrite = new Promise(resolve => output.write(json + '\n', resolve))
-  }
-  const onWriteFailure = () => {
-    writeFailed = true
-    input.destroy()
+    lastWrite = new Promise(resolve => {
+      try { output.write(json + '\n', resolve) }
+      catch (error) { onWriteFailure(); onError?.(error); resolve() }
+    })
   }
   output.on('error', onWriteFailure)
   output.once('close', onWriteFailure)
@@ -130,7 +137,8 @@ export function startStdio({ onMessage, onClose, onError, onQueued, onClosing,
     } finally {
       onClosing?.()
       await queue
-      await lastWrite
+      // Some streams close without completing the pending write callback.
+      await Promise.race([lastWrite, writerClosed])
       output.removeListener('error', onWriteFailure)
       output.removeListener('close', onWriteFailure)
       onClose?.()

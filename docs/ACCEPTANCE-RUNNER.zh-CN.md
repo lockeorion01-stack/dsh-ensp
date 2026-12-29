@@ -2,6 +2,15 @@
 
 入口 `ensp-fusion-accept` 将现有19个工具编排成一次独立验收，不增加 MCP 工具数量。
 
+## 源码分支的计划检查（未发布）
+
+- 步骤名必须是字符串，以英文字母开头，最多 64 个字符，其他字符限英文字母、数字、下划线和短横线。忽略大小写后仍须唯一。带清理动作的步骤同时占用 `cleanup-步骤名`，避免写入同一证据文件。
+- 批量 `ensp_cli` 的 `dry_run` 放在 `args`，与 `devices` 同级。命令对象中的断言写作 `expect`。同一设备只能选择 `commands` 或 `commands_file`。预览和变更清单查询都不能登记恢复动作。
+- 参数引用只能读取已返回的自有字段。展开引用后再次检查参数，再登记变更意图。失败时先看 `execution.stop_confirmed`，值为 `false` 时即使其他字段显示成功也应暂停后续清理，核对原动作是否还在运行。
+- 恢复前核对计划、登记顺序、步骤证据及文件名。记录缺失、重复、乱序或无法确认停止时，保留原始目录并人工检查。不要修改证据来强制重放。
+
+## 运行计划
+
 ```powershell
 node bin/ensp-fusion-accept.mjs run examples/acceptance-plan.json C:/labs/ensp acceptance-runs
 node bin/ensp-fusion-accept.mjs status C:/labs/ensp/acceptance-runs/<run-id>

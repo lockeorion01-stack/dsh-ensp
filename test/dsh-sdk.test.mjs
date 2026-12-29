@@ -14,15 +14,21 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { Bridge } from '../lib/bridge-client.js'
 import { instrumentTool } from '../lib/operation-context.js'
 import * as plugin from '../index.js'
-import { supportedDshVersions } from '../scripts/dsh-versions.mjs'
+import { dshHosts, supportedDshVersions, unsupportedDshVersions } from '../scripts/dsh-versions.mjs'
 
 test('DSH peers cover only verified hosts and the development SDK stays in sync', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], supportedDshVersions.join(' || '))
-  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'], '~3.20.0 || 3.20.2-alpha.3')
+  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'], '~3.20.0 || 3.20.2-alpha.3 || 3.20.2-alpha.4 || ~3.21.0')
+  assert.ok(unsupportedDshVersions.every(version => !Object.hasOwn(dshHosts, version)))
+  const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
+  assert.deepEqual(lock.packages[''].peerDependencies, manifest.peerDependencies)
+  assert.deepEqual(lock.packages[''].devDependencies, manifest.devDependencies)
   // engines.dsh would override peer matching in the host.
   assert.equal(manifest.engines.dsh, undefined)
   const expected = manifest.devDependencies['@deepseek-ai/dsh-tools']
+  assert.equal(expected, '0.4.0-rc.1')
+  assert.equal(lock.packages['node_modules/@deepseek-ai/schemastery'].version, dshHosts[expected].schema)
   assert.ok(supportedDshVersions.includes(expected), `unverified SDK: ${expected}`)
   for (const name of ['dsh-tools', 'dsh-session-data', 'dsh-session-projection', 'dsh-system-prompt']) {
     const url = new URL(`../node_modules/@deepseek-ai/${name}/package.json`, import.meta.url)

@@ -10,6 +10,37 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const link = { a:'R1', a_port:'GigabitEthernet0/0/0', b:'R2', b_port:'GE0/0/1' }
+test('truncated neighbor tables and empty identities are never positive evidence', () => {
+  const detail = 'LLDP neighbor-information of port GE0/0/0:\nNeighbor index : 1\nPort ID : GE0/0/1\nSystem name : R2'
+  for (const output of [
+    'Local Intf    Neighbor Dev    Neighbor Intf',
+    'Total neighbors: 1',
+    'GE0/0/0  R2  GE0/0/1  120\nGE0/0/2  incomplete',
+    'GE0/0/0  R2  GE0/0/1  120\nTotal neighbors: 2',
+    detail + '\nNeighbor index : 2\nPort ID : GE0/0/5',
+    detail.replace('GE0/0/1\n', '\n'),
+    'Interface GE0/0/0 has 1 Neighbors:\nNeighbor 1:\nSysName:\nPortId: GE0/0/1',
+  ]) assert.equal(parseLldp('R1',output).status,'UNKNOWN',output)
+  for (const output of ['No LLDP neighbors', 'Total neighbors: 0', 'Interface GE0/0/0 has 0 Neighbors:']) {
+    assert.equal(parseLldp('R1',output).status,'OK')
+  }
+})
+test('newest LLDP observation supersedes older data regardless of input order', () => {
+  const now = Date.parse('2026-11-11T10:00:00Z')
+  const a = { device: 'R1', output: 'GE0/0/0  R2  GE0/0/1  120', collected_at: '2026-11-11T09:59:30Z' }
+  const b = { device: 'R2', output: 'GE0/0/1  R1  GE0/0/0  120', collected_at: a.collected_at }
+  const old = { ...a, output: 'GE0/0/0  R3  GE0/0/1  120', collected_at: '2026-11-11T09:59:20Z' }
+  const incomplete = { ...a, output: 'Local Intf  Neighbor' }
+  for (const maxAgeMs of [null, 60000]) {
+    const options = {now, maxAgeMs}
+    assert.equal(compareLldp([link], [a,b,old], options).status, 'MATCH')
+    assert.equal(compareLldp([link], [old,b,incomplete], options).status, 'INCONCLUSIVE')
+    assert.equal(compareLldp([link], [incomplete,b,old], options).status, 'INCONCLUSIVE')
+  }
+})
+test('diagnostic output reports a later lossy round even after an initial success', () => {
+  assert.equal(diagnoseOutput('0% packet loss\n20% packet loss').findings[0]?.loss_percent,20)
+})
 test('LLDP requires per-link reverse evidence; fresh scans cannot be replaced with stale differences', () => {
   const now = Date.parse('2026-11-11T10:00:00Z'), collected_at = '2026-11-11T09:59:30Z'
   const a = { device: 'R1', output: 'GE0/0/0  R2  GE0/0/1  120', collected_at }

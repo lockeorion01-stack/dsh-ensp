@@ -2,9 +2,9 @@
 
 用 DeepSeek Harness（DSH）、MCP 客户端或命令行生成 eNSP 拓扑，预览 VRP 配置，检查协议收敛并导出实验报告。可以先在没有安装 eNSP 的电脑上生成一份 OSPF 实验，再把工程带到 Windows 实验机运行。
 
-**1.1.8** 支持 DSH `0.3.0-rc.1` 至 `0.3.0-rc.5`，并对 `0.4.0-alpha.1` 提供实验性支持。升级 DSH 后若提示旧插件版本不兼容，请换用 1.1.8 并重载目标 profile，无需添加版本豁免。
+**1.1.9 支持 DSH `0.4.0-rc.1`。** 升级 DSH 后若旧插件无法加载，请在原 profile 安装 1.1.9 并重载。新版会跟随会话切换工作区，也能按调用 ID 找回原生工具和 PTC 子调用的失败记录。[查看兼容版本和升级步骤](docs/releases/1.1.9.zh-CN.md)
 
-[npm 包](https://www.npmjs.com/package/dsh-ensp-fusion) · [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.8) · [更新说明](docs/releases/1.1.8.zh-CN.md) · [快速开始](#快速开始) · [来源与许可](#来源与许可)
+[npm 包](https://www.npmjs.com/package/dsh-ensp-fusion) · [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.9) · [更新说明](docs/releases/1.1.9.zh-CN.md) · [快速开始](#快速开始) · [来源与许可](#来源与许可)
 
 - **准备实验**　50 份实验指导中，47 份可直接生成拓扑和地址配置骨架。使用离线 VRP 指令库查询命令，绘图技能可以检查标签重叠并保存可编辑副本。
 - **执行和验证**　三个入口共用 19 个工具，DSH 还提供 3 个技能。下发前可预览变更，执行后可等待收敛、运行断言、建立工程配置检查点。
@@ -32,8 +32,8 @@
 | 项目 | 当前要求与已验证范围 |
 | --- | --- |
 | Node.js | 本插件的 MCP、CLI 和源码回归要求 20 及以上。另装本表所列的 DSH CLI 时，宿主要求 24.x 中的 24.22.3 及以上版本，或 26.13.1 及以上版本 |
-| DSH 插件 | `0.3.0-rc.1`、`rc.2`、`rc.3`、`rc.4`、`rc.5`，以及实验性 `0.4.0-alpha.1`。未列出的宿主版本不在兼容声明内 |
-| Node 依赖 | 源码锁定 `@deepseek-ai/dsh-tools@0.3.0-rc.4` 和 `@deepseek-ai/schemastery@3.20.1`。DSH 插件使用宿主的 SDK，独立安装由 npm 解析 peer 依赖 |
+| DSH 插件 1.1.9 | `0.3.0-rc.1` 至 `rc.5`、`0.4.0-rc.1`，以及实验性的 `0.4.0-alpha.1` 至 `alpha.3`。未列出的版本不在兼容声明内 |
+| Node 依赖 | 1.1.9 源码锁定 `@deepseek-ai/dsh-tools@0.4.0-rc.1` 和 `@deepseek-ai/schemastery@3.21.0`。DSH 使用宿主的 SDK，独立安装由 npm 解析 peer 依赖 |
 | MCP / CLI | 独立运行，无需启动 DSH；仍需安装本包的 Node 依赖 |
 | GUI 自动化 | Windows 交互桌面、eNSP、Python、pywin32、Pillow，以及匹配的权限 |
 | Word 报告 | 文档解释器安装 python-docx |
@@ -48,25 +48,25 @@
 试用 CLI 和 MCP 时，请进入一个新的工具目录。保留 `--prefix .`，让 npm 在当前目录安装，即使上级目录已有其他项目。最后一条命令会创建一个三设备 OSPF 实验，输出目录须尚不存在。
 
 ```powershell
-npm install --prefix . dsh-ensp-fusion@1.1.8
+npm install --prefix . dsh-ensp-fusion@1.1.9
 npx --no-install ensp-fusion-mcp --version
 npx --no-install ensp-fusion scenarios ospf
 npx --no-install ensp-fusion-lab scenario --id ospf-single --out ./ospf-lab
 ```
 
-官方 npm 注册表已发布 [1.1.8](https://www.npmjs.com/package/dsh-ensp-fusion/v/1.1.8)。如果使用的镜像尚未同步，可下载 [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz) 到工具目录，用 `npm install --prefix . .\dsh-ensp-fusion-1.1.8.tgz` 替换第一条命令。安装依赖仍需访问 npm 或已缓存相应依赖。
+如果 npm 注册表或镜像暂时找不到 `1.1.9`，可下载 [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz) 到工具目录，用 `npm install --prefix . .\dsh-ensp-fusion-1.1.9.tgz` 替换第一条命令。安装依赖仍需访问 npm 或已缓存相应依赖。
 
-若使用 DSH，可直接跳到第 3 步。要运行仓库示例、固定 SDK 版本或参与开发，请从源码安装。
+使用 DSH 时可直接跳到第 3 步。运行仓库示例或复现开发环境时，按以下步骤安装对应版本的源码。
 
 ```powershell
-git clone https://github.com/lockeorion01-stack/dsh-ensp.git
+git clone --branch v1.1.9 https://github.com/lockeorion01-stack/dsh-ensp.git
 Set-Location dsh-ensp
 npm ci --ignore-scripts
 node bin/dsh-ensp-mcp.mjs --version
 node bin/ensp-fusion.mjs tools
 ```
 
-本版应显示 `1.1.8`，`tools` 应列出 19 项及其参数 schema。这两条检查命令不会启动 eNSP。
+MCP 版本应与所在目录的 `package.json` 一致，`tools` 应列出 19 项及其参数 schema。这两条检查命令不会启动 eNSP。
 
 ### 2. 生成第一个拓扑
 
@@ -93,15 +93,15 @@ node bin/ensp-fusion.mjs call ensp_cli (Join-Path $Lab 'cli-plan.json') $Lab
 
 ### 3. 选择调用入口
 
-**DSH 插件**　可在插件管理中选择 [1.1.8 的安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.8/dsh-ensp-fusion-1.1.8.tgz)，也可用命令行安装到实际使用的 profile。以下以 `desktop` 为例，选择一种来源即可。
+**DSH 插件**　可在插件管理中选择 [1.1.9 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz)，也可从 npm 安装。以下以 `desktop` 为例，请替换为实际使用的 profile。
 
 使用独立 DSH CLI 安装插件时，先运行 `pnpm --version` 确认该命令可用。本次验证使用 `pnpm@11.22.0`。
 
-已下载 GitHub 安装包时，在文件所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.8.tgz).Path`。从 npm 获取指定版本时执行以下命令。
-
 ```powershell
-dsh plugin --profile desktop add dsh-ensp-fusion@1.1.8
+dsh plugin --profile desktop add dsh-ensp-fusion@1.1.9
 ```
+
+如果使用已下载的压缩包，请在其所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.9.tgz).Path`。两种安装方式任选一种。
 
 首次接入请按[DSH 配置说明](docs/DEPLOYMENT.zh-CN.md#4-dsh接入)检查 bundle 是否启用。升级后重载插件，调用 `ensp_status`，核对 `build.version`、`build.root` 和 `build.fingerprint`。如果更换了安装目录，请保存会话并完整重启宿主。
 
@@ -198,13 +198,20 @@ CLI 可在源码目录运行 `node bin/ensp-fusion.mjs call ensp_ref examples/re
 
 ## 验证结果与已知限制
 
-下表区分 1.1.8 的软件验证和历次现场验收结果。
+**1.1.9** 跟随 DSH 切换后的工作目录，支持按原生调用 ID 和 PTC 子调用 ID 导出错误。桌面端隔离检查使用 Electron 的 Node 模式和真实工具注册表，PTC 测试使用内存驱动。详见[版本说明](docs/releases/1.1.9.zh-CN.md)。
+
+- 使用官方 CLI 在同一临时 profile 中从 DSH `0.3.0-rc.5` 与插件 `1.1.8` 升级到 DSH `0.4.0-rc.1` 与插件 `1.1.9`，原有配置文件和 bundle 列表保持不变。
+- 宿主服务和安装测试均覆盖下表所列的九个 DSH 版本。测试不调用模型或真实设备。
+
+[全项目评估与修改记录](docs/PROJECT-REVIEW-20261226.zh-CN.md)列出了批量预览、验收恢复、拓扑写入和文档输出的保护。1.1.9 中 `dry_run` 要放在整批参数的最外层，`ensp_doc` 默认保留所有截图，`ensp_ref` 覆盖旧文本前需要显式许可。
+
+下表区分 1.1.9 的软件验证和历次现场验收结果。
 
 | 层次 | 结果 | 已覆盖范围 |
 | --- | --- | --- |
-| 软件回归 | PASS | Windows 上 Node 22.24.0 和 24.24.0 均通过 383 项测试、24 项 MCP 冒烟。Node 20.20.2 通过 381 项，因缺少 Zstandard 接口跳过 2 项，MCP 冒烟全部通过 |
-| 分发检查 | PASS | 逐文件核对 1.1.8 安装包，测试锁文件安装和普通用户安装，验证 CLI、MCP 与发布文件 |
-| DSH 宿主服务 | 隔离检查 PASS | 6 个版本各通过 17 项检查。另用已安装的 `0.3.0-rc.4` 桌面宿主验证了 19 个工具、3 个技能和系统提示 |
+| 软件回归 | PASS | Windows 上 Node 22.24.0 和 24.24.0 各通过 439 项测试，Node 20.20.2 通过 437 项，因缺少 Zstandard 接口跳过 2 项。三个版本各通过 24 项 MCP 冒烟 |
+| 分发检查 | PASS | 逐文件核对 1.1.9 安装包，验证全部 146 个文件、15 个入口、锁文件安装、普通用户安装和上级目录隔离 |
+| DSH 宿主服务与 CLI | 隔离检查 PASS | `0.3.0-rc.1` 至 `rc.5` 和 `0.4.0-alpha.1` 至 `alpha.3` 每版每种方式各通过 21 项。`0.4.0-rc.1` 每种方式各通过 25 项，另用该版本的桌面宿主通过 25 项 |
 | 拓扑绘图 | 样本已复核 | 21 台设备、29 条链路的估算冲突从 172 处降至 0 处，副本回读语义哈希一致。已在 eNSP 打开副本并复核当次视口截图 |
 | 三台 USG 配置持久化 | PASS | 真实 VRP 控制台、版本及配置回读；设备保存、工程关闭并同路径重开后，选定关键项 39/39/23 全部匹配 |
 | 72h 诊断采集 | **未完成 / 非验收** | 2026-11-22 主运行于 13h30m 后因 FW-01 console 连接超时触发保护性中断；覆盖率 18.75%，slot 806 有一条与人工 console 操作时间重合的无效样本。加固后 3 分钟 smoke 完成；30 分钟短跑约 236 秒时由用户要求停止。正式 72h 未启动。详见 [`项目基底`](docs/PROJECT-FOUNDATION.zh-CN.md) |
@@ -245,7 +252,7 @@ npm run check:dsh
 npm run check:dsh -- --app "C:/path/to/DeepSeek Harness.exe"
 ```
 
-`check:dsh:matrix` 分别加载六组固定版本的 DSH 服务包。用 Node 24.22.3 以上的 24.x 运行 `npm run check:dsh:matrix -- --cli`，还会通过六版官方 DSH CLI 分别安装压缩包、检查自动启用和配置合并，再从临时 profile 执行宿主检查。`test:package` 验证空目录安装、父目录隔离和锁文件安装。首次运行需要访问 npm，缓存完整时可使用 `--offline`。`check:dsh` 另需目标 DSH 桌面版。详见[开发与贡献](CONTRIBUTING.md)。
+`check:dsh:matrix` 分别加载九组固定版本的 DSH 服务包。用 Node 24.24.0 运行 `npm run check:dsh:matrix -- --cli`，还会通过九版官方 DSH CLI 分别安装压缩包、检查自动启用和配置合并，再从临时 profile 执行宿主检查。`test:package` 验证空目录安装、父目录隔离和锁文件安装。首次运行需要访问 npm，缓存完整时可使用 `--offline`。`check:dsh` 另需目标 DSH 桌面版。详见[开发与贡献](CONTRIBUTING.md)。
 
 ## 项目结构
 
@@ -264,7 +271,7 @@ npm run check:dsh -- --app "C:/path/to/DeepSeek Harness.exe"
 | 文档 | 内容 |
 | --- | --- |
 | [配套实战案例集](https://github.com/lockeorion01-stack/dsh-ensp-fusion-cases) | 独立案例仓库：园区网实战、OSPF 场景蓝图、配置清单及验收计划；使用顺序见[实战案例与关联仓库](#实战案例与关联仓库) |
-| [1.1.8 更新说明](docs/releases/1.1.8.zh-CN.md) / [更新日志](CHANGELOG.md) | DSH 兼容版本、安装方式、升级回退与验证范围 |
+| [1.1.9 更新说明](docs/releases/1.1.9.zh-CN.md) / [上一版 1.1.8](docs/releases/1.1.8.zh-CN.md) / [更新日志](CHANGELOG.md) | DSH 兼容版本、安装方式、升级回退与验证范围 |
 | [部署手册](docs/DEPLOYMENT.zh-CN.md) | DSH/MCP/CLI 接入、依赖与排错 |
 | [场景实验准备](docs/SCENARIO-LABS.zh-CN.md) | 50 场景、47 蓝图生成、地址配置与当前限制 |
 | [统一验收](docs/ACCEPTANCE-RUNNER.zh-CN.md) / [变更管理](docs/CHANGE-MANAGEMENT.zh-CN.md) | 计划、断言、日志和恢复 |

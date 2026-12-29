@@ -5,6 +5,37 @@ import { installOutcomeAdapter } from '../lib/tool-outcome.js'
 import { createMcpServer } from '../mcp/server.js'
 import { classifyCommandEffects, shouldAutoSave } from '../lib/command-effects.js'
 
+test('existing negative execution evidence survives normalization even with ok true', () => {
+  for (const status of ['failed', 'partial', 'inconclusive', 'cancelled', 'unconfirmed']) {
+    const result = normalize('ensp_cli', { ok: true, execution: { schema_version: 1, status } })
+    assert.equal(result.ok, false, status)
+    assert.equal(result.execution.status, status)
+    assert.deepEqual(normalize('ensp_cli', result), result)
+  }
+  const pending = normalize('ensp_cli', { ok: true, execution: { schema_version: 1, status: 'success', stop_confirmed: false } })
+  assert.equal(pending.ok, false)
+  assert.equal(pending.execution.status, 'unconfirmed')
+  assert.deepEqual(normalize('ensp_cli', pending), pending)
+})
+
+test('service and lab acceptance require nonempty, conclusive rows and consistent totals', () => {
+  for (const name of ['ensp_services', 'ensp_labtest']) {
+    const wrap = payload => name === 'ensp_services' ? { ok: true, data: JSON.stringify(payload) } : payload
+    for (const payload of [
+      { ok: true }, { ok: true, rows: [] }, { ok: true, rows: [{ status: 'INCONCLUSIVE', ok: true }] },
+      { ok: true, rows: [{ status: 'PASS' }], counts: { total: 2, pass: 2 } },
+      { ok: true, rows: [{ status: 'PASS' }], counts: { total: 1, pass: 1, fail: 1 } },
+    ]) {
+      const result = normalize(name, wrap(payload))
+      assert.equal(result.ok, false, JSON.stringify(payload))
+      assert.notEqual(result.execution.assertion_verification, 'pass')
+      assert.deepEqual(normalize(name, result), result)
+    }
+    assert.equal(normalize(name, wrap({ ok: true, rows: [{ status: 'PASS' }], counts: { total: 1, pass: 1, fail: 0 } })).ok, true)
+  }
+  assert.equal(normalize('ensp_diagnose', { ok: true, data: '{"status":"UNKNOWN"}' }).ok, true)
+})
+
 test('known nested failures, skipped devices and assertions fail consistently without interpreting output text', async () => {
   const failures = [
     { ok: true, data: { ok: false } }, { ok: true, data: '{"ok":false}' },
@@ -13,6 +44,7 @@ test('known nested failures, skipped devices and assertions fail consistently wi
     { ok: true, skipped: ['next command'] }, { ok: true, data: '{broken' }, { ok: 'false' }, {},
     { ok: true, results: [{}] }, { ok: true, results: 'not-an-array' }, { ok: true, devices: {} },
     { ok: false, execution: { schema_version: 1, status: 'success' } },
+    { ok: true, devices: [] }, { ok: true, preview: [] },
   ]
   let around
   installOutcomeAdapter({ on: (_, fn) => { around = fn } }, ['ensp_cli'])
@@ -31,9 +63,20 @@ test('known nested failures, skipped devices and assertions fail consistently wi
   assert.equal(operationSucceeded('ensp_cli', good), true)
   assert.equal(assertOperationSucceeded('ensp_cli', good), good)
   assert.equal(normalize('ensp_cli', failures[2]).execution.status, 'partial')
+  assert.equal(operationSucceeded('ensp_cli', { ok: true, results: [], changes: [] }), true)
+  assert.equal(operationSucceeded('ensp_cli', { ok: true, results: [], preview: [{ commands: ['display version'] }] }), true)
 })
 
 test('GUI dispatch and business acceptance retain distinct verification levels', () => {
+  for (const [name, result] of [
+    ['ensp_gui', { ok: true, steps: [] }], ['ensp_capture', { shots: [] }],
+    ['ensp_inspect', { ok: true, data: { results: [] } }],
+    ['ensp_inspect', { ok: true, data: { results: [{ ok: true }], skipped: ['pending'] } }],
+  ]) {
+    const invalid = normalize(name, result)
+    assert.equal(invalid.ok, false, name)
+    assert.deepEqual(normalize(name, invalid), invalid)
+  }
   const gui = normalize('ensp_gui', { ok: true, steps: [{ ok: true }], outcome: { taskVerified: false } })
   assert.equal(gui.ok, true); assert.equal(gui.execution.operation_verification, 'dispatched')
   assert.equal(gui.execution.business_verification, 'not_requested')

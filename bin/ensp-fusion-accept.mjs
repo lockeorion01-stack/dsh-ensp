@@ -2,8 +2,8 @@
 import {readFile,realpath} from 'node:fs/promises'
 import {resolve,relative,isAbsolute} from 'node:path'
 import {createRegistry} from '../mcp/server.js'
-import {runAcceptance,readAcceptanceStatus} from '../lib/acceptance-runner.js'
-import {preflightAcceptance,validateToolArguments} from '../lib/acceptance-preflight.js'
+import {runAcceptance,readAcceptanceStatus,validateAcceptancePlan} from '../lib/acceptance-runner.js'
+import {preflightAcceptance,validateAcceptanceArguments} from '../lib/acceptance-preflight.js'
 import {recoverAcceptance} from '../lib/acceptance-recovery.js'
 import {evaluateBusinessEvidence} from '../lib/business-evidence.js'
 import {prepareNativeServices} from '../lib/native-service-recovery.js'
@@ -12,6 +12,18 @@ import {evaluateUsgHealth} from '../lib/usg-health.js'
 import {processCancellation} from '../lib/execution-control.js'
 const cancellation=processCancellation()
 const [command,path,workspace=process.cwd(),output='acceptance-runs']=process.argv.slice(2)
+function prepareRegistry(plan, root) {
+ const registry=createRegistry({workspace:root,entrypoint:'acceptance',overrides:{timeoutMs:240000}})
+ const byName=new Map(registry.tools.map(tool=>[tool.name,tool]))
+ const tools=[...byName.keys()]
+ validateAcceptancePlan(plan,tools)
+ preflightAcceptance(plan,registry.tools)
+ return {
+  tools, signal:cancellation.signal,
+  validate:(name,args)=>validateAcceptanceArguments(byName.get(name),args),
+  execute:(name,args,context)=>byName.get(name).handler(args,{...registry.exec,...context}),
+ }
+}
 async function main(){
  if(!command||command==='--help'){console.log('ensp-fusion-accept run <plan.json> [workspace] [output-directory]\nensp-fusion-accept status <run-directory>\nensp-fusion-accept recover <run-directory> <original-plan.json> [workspace]\nensp-fusion-accept assess <business-evidence.json>\nensp-fusion-accept usg-health <resource-samples-and-limits.json>\nensp-fusion-accept services-check <manifest.json> <topology.topo> [workspace]');return}
  if(command==='usg-health'){
@@ -34,11 +46,7 @@ async function main(){
   const runDir=await realpath(resolve(path)),rel=relative(root,runDir)
   if(isAbsolute(rel)||rel==='..'||rel.startsWith('..\\')||rel.startsWith('../'))throw Error('Run directory escapes workspace')
   const plan=JSON.parse((await readFile(resolve(process.argv[4]),'utf8')).replace(/^\uFEFF/u,''))
-  const registry=createRegistry({workspace:root,entrypoint:'acceptance',overrides:{timeoutMs:240000}})
-  preflightAcceptance(plan,registry.tools)
-  const result=await recoverAcceptance({runDir,plan,signal:cancellation.signal,tools:registry.tools.map(t=>t.name),execute:async(name,args,context={})=>{
-   const tool=registry.tools.find(t=>t.name===name);validateToolArguments(args,tool.inputSchema);return tool.handler(args,{...registry.exec,...context})
-  }})
+  const result=await recoverAcceptance({runDir,plan,...prepareRegistry(plan,root)})
   console.log(JSON.stringify(result,null,2));if(!result.ok)process.exitCode=1
   return
  }
@@ -52,14 +60,7 @@ async function main(){
  const parentRel=relative(root,parent)
  if(isAbsolute(parentRel)||parentRel==='..'||parentRel.startsWith('..\\')||parentRel.startsWith('../'))throw Error('Output parent escapes workspace')
  const plan=JSON.parse((await readFile(resolve(path),'utf8')).replace(/^\uFEFF/u,''))
- const registry=createRegistry({workspace:root,entrypoint:'acceptance',overrides:{timeoutMs:240000}}),controller=new AbortController()
- preflightAcceptance(plan,registry.tools)
- const cancel=()=>controller.abort(new Error('Operator cancelled acceptance'))
- process.once('SIGINT',cancel);process.once('SIGTERM',cancel)
- try{
- const result=await runAcceptance({plan,outputRoot:target,tools:registry.tools.map(t=>t.name),signal:controller.signal,
-  execute:async(name,args,context={})=>{const tool=registry.tools.find(t=>t.name===name);validateToolArguments(args,tool.inputSchema);return tool.handler(args,{...registry.exec,...context})}})
+ const result=await runAcceptance({plan,outputRoot:target,...prepareRegistry(plan,root)})
  console.log(JSON.stringify(result,null,2));if(!result.ok)process.exitCode=1
- }finally{process.removeListener('SIGINT',cancel);process.removeListener('SIGTERM',cancel)}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>{if(cancellation.signal.aborted)process.exitCode=130;cancellation.dispose()})

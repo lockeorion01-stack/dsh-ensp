@@ -534,13 +534,23 @@ test('save does not execute after return is rejected', async (t) => {
 })
 
 test('save uses one deadline across dialogue steps', async (t) => {
+  // Leave room for the console's prompt-settle delay and a busy Windows
+  // runner. The final reply fits a fresh budget, but not the remaining one.
   const { session } = await fixture(t, [
     ['', '<R1>'],
-    ['save', ({ send }) => send('Continue?[Y/N]:', 80)],
-    ['Y', ({ send }) => send('Save the configuration successfully.\r\n<R1>', 180)],
+    ['save', ({ send }) => send('Continue?[Y/N]:', 400)],
+    ['Y', ({ send }) => send('Save the configuration successfully.\r\n<R1>', 1000)],
   ])
   await session.open()
-  await assert.rejects(session.save({ timeoutMs: 180 }), /timed out/)
+  const budgets = []
+  const wait = session.waitFor.bind(session)
+  session.waitFor = (ready, remaining) => {
+    budgets.push(remaining)
+    return wait(ready, remaining)
+  }
+  await assert.rejects(session.save({ timeoutMs: 1200 }), /timed out/)
+  assert.equal(budgets.length, 2)
+  assert.ok(budgets[1] < budgets[0] - 350, 'second wait must consume the remaining budget only')
 })
 
 test('save repetition is bounded and never reports unconfirmed success', async (t) => {
@@ -549,7 +559,7 @@ test('save repetition is bounded and never reports unconfirmed success', async (
     ...Array.from({ length: 8 }, () => ['Y', 'Continue?[Y/N]:']),
   ])
   await session.open()
-  await assert.rejects(session.save({ timeoutMs: 600 }), /interaction limit/)
+  await assert.rejects(session.save({ timeoutMs: 5000 }), /interaction limit/)
 })
 
  test('save recognizes AC6005 has-been success followed by activation note', async (t) => {

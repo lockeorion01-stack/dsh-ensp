@@ -25,6 +25,7 @@ const versions = selectedHost === undefined ? Object.keys(dshHosts) : [selectedH
 function hostDependencies(version, { cordis, plugins, schema }) {
   return {
     ...Object.fromEntries(services.map(name => ['@deepseek-ai/' + name, version])),
+    ...(version === '0.4.0-rc.1' ? { '@deepseek-ai/dsh-tool-registry-ptc': version } : {}),
     '@deepseek-ai/cordis': cordis,
     '@deepseek-ai/cordis-plugin-group': plugins,
     '@deepseek-ai/cordis-plugin-include': plugins,
@@ -70,7 +71,16 @@ try {
     await mkdir(dir)
     const dependencies = cli ? { '@deepseek-ai/dsh': version, pnpm: '11.22.0' } : hostDependencies(version, host)
     await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'ensp-test-host', private: true, version, dependencies }))
-    run(dir, process.execPath, [npm, 'install', '--prefix', '.', '--ignore-scripts', '--no-audit', '--no-fund', offline ? '--offline' : '--prefer-offline'])
+    const install = [npm, 'install', '--prefix', '.', '--ignore-scripts', '--no-audit', '--no-fund']
+    try {
+      run(dir, process.execPath, [...install, offline ? '--offline' : '--prefer-offline'])
+    } catch (error) {
+      // A warm cache can predate a new DSH or Cordis release. Refresh once
+      // only for stale version metadata, never for an explicit offline run.
+      if (offline || !/\bETARGET\b/u.test(error.message)) throw error
+      console.log('Refreshing npm version metadata for DSH ' + version)
+      run(dir, process.execPath, [...install, '--prefer-online'])
+    }
     const modules = join(dir, 'node_modules')
     const home = join(temp, 'home-' + version)
     const plugin = cli ? await installBundle(modules, home, join(temp, pack.filename), pack) : join(temp, 'package')

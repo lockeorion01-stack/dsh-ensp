@@ -20,6 +20,25 @@ async function listen(t, server) {
 }
 const plan = targets => ({ vantage: 'host', targets, timeout_ms: 1000 })
 
+test('service recovery samples keep each failure window independent', async () => {
+  const outcomes = [false,false,true,false,true,false]
+  const report = await runServiceTest({
+    ...plan([{name:'web',kind:'http',url:'http://localhost/'}]), rounds:outcomes.length, interval_ms:0,
+  }, { probe: async () => ({ pass: outcomes.shift() }), sleep: async () => {} })
+  assert.deepEqual(report.recoveries.map(row=>row.max_consecutive_failures), [2,1,1])
+  assert.equal(report.recoveries[2].recovered_at, null)
+  assert.equal(report.ok, false)
+})
+
+test('invalid probe results cannot certify a passing service or hide empty body assertions', async () => {
+  const target = {name:'web',kind:'http',url:'http://localhost/'}
+  const report = await runServiceTest(plan([target]), {probe:async()=>({pass:'false'})})
+  assert.equal(report.ok, false)
+  assert.equal(report.counts.error, 1)
+  assert.throws(() => validateServicePlan(plan([{...target,expect_body:'   '}])),/nonempty/)
+  assert.throws(() => validateServicePlan(plan([{...target,kind:'constructor'}])),/kind/)
+})
+
 test('HTTP content, explicit DNS server and FTP file SHA256 are verified over real sockets', async t => {
   const port = await listen(t, httpServer((request, response) => { response.writeHead(200); response.end('enterprise-service-ok') }))
   const dns = createSocket('udp4')

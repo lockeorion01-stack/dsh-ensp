@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { temporaryTree } from '../scripts/temporary-tree.mjs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import * as zlib from 'node:zlib'
@@ -89,8 +90,33 @@ test('eNSP flash never falls back through corrupt or incomplete newer records', 
   assert.throws(() => flashConfiguration(wrongBound), /truncated/u)
 })
 
+test('empty or ambiguous project inventories cannot be compared as verified', async t => {
+  const root = await workspace(t), path = join(root, 'lab.topo')
+  const pc = '<dev id="pc" name="PC1" model="PC" com_port="0"/>'
+  await writeFile(path, '<topo>' + pc + '</topo>')
+  const empty = await inspectProject(path)
+  assert.equal(empty.ok, false)
+  assert.equal(compareProject({ ...empty, stable: true }, empty).ok, false)
+  const fw = '<dev id="fw" name="FW" model="USG6000V" com_port="8201"/>'
+  await mkdir(join(root,'fw'))
+  await writeFile(join(root,'fw','vrpcfg.cfg'), '#\nsysname FW\n#\n')
+  await writeFile(path, '<topo>' + fw + pc + '</topo>')
+  await assert.rejects(inspectProject(path, {expected:{PC1:['untested']}}), /console|unverified/)
+  await assert.rejects(inspectProject(path, {expected:{FW:[]}}), /nonempty/)
+  const current = await inspectProject(path)
+  assert.equal(current.ok, true)
+  assert.equal(compareProject({ ...current, stable:true, ok:false },current).ok,false)
+  assert.equal(compareProject({ ...current, stable:true, assetCopyVerified:false },current).ok,false)
+  assert.equal(compareProject({ ...current, stable:true },{ ...current, ok:false }).ok,false)
+  for (const duplicate of [pc.replace('id="pc"','id="FW"'),pc.replace('name="PC1"','name="fw"')]) {
+    await writeFile(path, '<topo>' + fw + duplicate + '</topo>')
+    await assert.rejects(inspectProject(path), /unique|duplicate/)
+  }
+})
+
 test('checkpoint verifies content, refuses overwrite and reports missing or changed assets', async t => {
-  const root = await workspace(t), project = join(root, '工程'), path = join(project, '园区.topo')
+  const { root, link } = await temporaryTree('ensp-reliability-', t)
+  const project = join(root, '工程'), path = join(project, '园区.topo')
   await mkdir(join(project, 'sw'), { recursive: true }); await mkdir(join(project, 'fw'))
   await writeFile(path, '<topo><dev id="sw" name="SW1" model="S5700" com_port="8101"/><dev id="fw" name="FW1" model="USG6000V" com_port="8301"/></topo>')
   await writeFile(join(project, 'sw', 'flash.efz'), embedded(zip))
@@ -111,10 +137,10 @@ test('checkpoint verifies content, refuses overwrite and reports missing or chan
   const incomplete = await checkpointProject(path, join(root, 'evidence'))
   assert.equal(incomplete.ok, false); assert.equal(incomplete.stable, true, 'a stable but incomplete disk copy is not a passing checkpoint')
   const outside = join(root, 'outside'); await mkdir(outside)
-  await symlink(outside, join(project, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
+  await link(outside, join(project, 'escape'))
   await assert.rejects(checkpointProject(path, join(project, 'escape', 'backup')), /outside/u)
   const alias = join(root, 'project-alias')
-  await symlink(project, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  await link(project, alias)
   await assert.rejects(checkpointProject(join(alias, '园区.topo'), join(alias, 'escape', 'backup')), /outside/u)
 })
 
@@ -171,7 +197,8 @@ test('wireless corrupt, empty, ambiguous and nonconfiguration archives never pas
 })
 
 test('checkpoint includes non-console XML and ZIP assets and compare detects their changes', async t => {
-  const root = await workspace(t), project = join(root, 'project'), path = join(project, 'campus.topo')
+  const { root, link } = await temporaryTree('ensp-reliability-', t)
+  const project = join(root, 'project'), path = join(project, 'campus.topo')
   for (const id of ['sw', 'server', 'empty']) await mkdir(join(project, id), { recursive: true })
   await writeFile(path, '<topo><dev id="sw" name="SW1" model="S5700" com_port="8101"/><dev id="server" name="Server1" model="Server" com_port="0"/><dev id="empty" name="AP1" model="AP6050" com_port="0"/></topo>')
   await writeFile(join(project, 'sw', 'flash.efz'), embedded(zip))
@@ -188,7 +215,7 @@ test('checkpoint includes non-console XML and ZIP assets and compare detects the
   await writeFile(join(project, 'server', 'vrpcfg.zip'), 'changed non-console asset')
   assert.equal(compareProject(checkpoint, await inspectProject(path)).ok, false)
   const outside = join(root, 'outside'); await mkdir(outside)
-  await symlink(outside, join(project, 'server', 'unsafe.cfg'), process.platform === 'win32' ? 'junction' : 'dir')
+  await link(outside, join(project, 'server', 'unsafe.cfg'))
   assert.equal((await inspectProject(path)).ok, false)
   await assert.rejects(checkpointProject(path, join(root, 'unsafe-backup')), /symlink|escapes/u)
 })
@@ -260,7 +287,8 @@ test('USG custom cfg assets are checked and copied without claiming the startup 
 })
 
 test('USG multiple cfg assets stay ambiguous and checkpoint preserves every candidate', async t => {
-  const root = await workspace(t), project = join(root, 'project'), path = join(project, 'campus.topo')
+  const { root, link } = await temporaryTree('ensp-reliability-', t)
+  const project = join(root, 'project'), path = join(project, 'campus.topo')
   await mkdir(join(project, 'fw'), { recursive: true })
   await writeFile(path, '<topo><dev id="fw" name="FW1" model="USG6000V" com_port="8301"/></topo>')
   const custom = '#\nsysname FW1\n#\n'
@@ -276,7 +304,7 @@ test('USG multiple cfg assets stay ambiguous and checkpoint preserves every cand
   assert.equal((await readFile(join(root, 'ambiguous-backup', 'fw', 'vrpcfg.cfg'))).length, 0)
   assert.equal(compareProject(checkpoint, current).ok, false)
   const outside = join(root, 'outside'); await mkdir(outside)
-  await symlink(outside, join(project, 'fw', 'escape.cfg'), process.platform === 'win32' ? 'junction' : 'dir')
+  await link(outside, join(project, 'fw', 'escape.cfg'))
   assert.equal((await inspectProject(path)).devices[0].state, 'invalid')
   await assert.rejects(checkpointProject(path, join(root, 'unsafe-backup')), /symlink|escapes/u)
 })

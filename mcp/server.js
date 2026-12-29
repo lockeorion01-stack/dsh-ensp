@@ -72,7 +72,7 @@ function toInputSchema(parameters = {}) {
 
 /**
  * Build the tool registry through the same code path the DSH plugin uses.
- * `cwd` is the only piece of the DSH exec context the tools read.
+ * Standalone tools use this explicit workspace without a DSH directory service.
  */
 export function createRegistry({ workspace, restrictToWorkspace = true, overrides = {}, entrypoint = 'direct' } = {}) {
   const config = Config({
@@ -163,7 +163,8 @@ export function createMcpServer(options = {}) {
         const requested = params?.protocolVersion
         const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION
         negotiatedVersion = protocolVersion
-        log(`initialize from ${params?.clientInfo?.name ?? 'unknown'} (${protocolVersion}), workspace ${registry.cwd}`)
+        const client = typeof params?.clientInfo?.name === 'string' ? params.clientInfo.name.replace(/[\r\n]/gu, ' ') : 'unknown'
+        log(`initialize from ${client} (${protocolVersion}), workspace ${registry.cwd}`)
         reply(result(id, {
           protocolVersion,
           capabilities,
@@ -201,7 +202,7 @@ export function createMcpServer(options = {}) {
         const tool = byName.get(name)
         if (!tool) {
           requests.delete(id)
-          reply(errorMessage(id, -32602, `unknown tool: ${name}`, { available: [...byName.keys()] }))
+          reply(errorMessage(id, -32602, typeof name === 'string' ? `unknown tool: ${name}` : 'tool name must be a string', { available: [...byName.keys()] }))
           return
         }
         if (!args || typeof args !== 'object' || Array.isArray(args)) {
@@ -263,7 +264,7 @@ export function createMcpServer(options = {}) {
         return
       case 'prompts/get': {
         if (params?.name !== OPS_PLAYBOOK.name) {
-          reply(errorMessage(id, -32602, `unknown prompt: ${params?.name}`))
+          reply(errorMessage(id, -32602, typeof params?.name === 'string' ? `unknown prompt: ${params.name}` : 'prompt name must be a string'))
           return
         }
         const args = params.arguments === undefined ? {} : params.arguments
