@@ -30,15 +30,16 @@ $Python = 'C:/path/to/python.exe' # 替换为实际路径
 
 ## 2. npm、源码部署与工作区
 
-独立使用 MCP 或 CLI 时，进入单独的工具目录，安装指定版本并确认能列出 19 个工具。`--prefix .` 将 npm 安装位置固定在当前目录，避免空目录下误用上级项目。`--no-install` 要求直接运行已安装的命令。
+独立使用 MCP 或 CLI 时，将 [GitHub 发行包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz) 保存到单独的工具目录，进入该目录后执行以下命令。`--prefix .` 将 npm 安装位置固定在当前目录，避免空目录下误用上级项目。`--no-install` 要求直接运行已安装的命令。
 
 ```powershell
-npm install --prefix . dsh-ensp-fusion@1.1.9
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath .\dsh-ensp-fusion-1.1.9.tgz -ErrorAction Stop).Hash -ne '7dd876ba2f23fe6c3bd4cd1ec0900d99cff5cbb5a6263f37dae76880c9b1682c') { throw 'SHA256 mismatch' }
+npm install --prefix . --ignore-scripts .\dsh-ensp-fusion-1.1.9.tgz
 npx --no-install ensp-fusion-mcp --version
 npx --no-install ensp-fusion tools
 ```
 
-若注册表或镜像尚未提供该版本，可将 [GitHub 发行包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz) 下载到当前目录，改用 `npm install --prefix . .\dsh-ensp-fusion-1.1.9.tgz`。可先执行 `Get-FileHash -Algorithm SHA256 .\dsh-ensp-fusion-1.1.9.tgz`，与 [Release](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.9) 中的摘要比对。
+应显示 `1.1.9` 和 19 个工具。上面的摘要对应 [GitHub Release](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.9) 中的原始附件。下载该文件无需登录 npm，首次安装仍可能从注册表获取依赖。仅在 `npm view dsh-ensp-fusion@1.1.9 version` 返回 `1.1.9` 时，才可改用 `npm install --prefix . --ignore-scripts dsh-ensp-fusion@1.1.9`。
 
 下文的 `$Plugin` 可指向 `node_modules/dsh-ensp-fusion` 的绝对路径。普通安装由 npm 解析 peer 依赖。要复现 1.1.9 锁定的 `0.4.0-rc.1` 开发环境，请在 1.1.9 完整源码目录执行下列步骤。
 
@@ -98,13 +99,13 @@ MCP入口没有--timeout或--ensp-executable参数，不能把DSH字段直接作
 
 1.1.9 支持 DSH `0.3.0-rc.1` 至 `rc.5`、`0.4.0-rc.1`，并实验性支持 `0.4.0-alpha.1` 至 `alpha.3`。旧版 1.1.8 仅适用于 `0.3.0-rc.1` 至 `rc.5` 和 `0.4.0-alpha.1`。请按[版本表](releases/1.1.9.zh-CN.md)选择压缩包，无需设置版本豁免。
 
-1. 保存会话并备份配置。在目标 profile 的插件管理中选择 [dsh-ensp-fusion-1.1.9.tgz](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz)，或用 `dsh plugin --profile desktop add dsh-ensp-fusion@1.1.9` 从 npm 安装，将 `desktop` 换成实际 profile。
+1. 保存会话并备份配置。在目标 profile 的插件管理中选择 [dsh-ensp-fusion-1.1.9.tgz](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz)，或按下文用 CLI 安装该文件。仅使用 DSH 时可以跳过第 2 节的 npm 安装。
 2. 确认 `dsh.profile.bundles` 中包含 `dsh-ensp-fusion`，保留现有的其他条目。通过插件管理启用后若已有该项，无需重复添加。
 3. 按宿主提示重载，调用 `ensp_status` 检查 `build.version` 与目标版本一致，并核对 `build.root` 和 `build.fingerprint`。若同时更换安装路径，保存会话并完整重启。
 
 本次用 Node 24.24.0 检查九版官方 DSH CLI。独立 CLI 会调用 `pnpm` 安装插件。在运行 `dsh` 的终端执行 `pnpm --version`，确认可以找到该命令。本次使用 `pnpm@11.22.0` 验证。若终端提示找不到 `pnpm`，请先安装 pnpm 或修正 `PATH`。
 
-已下载压缩包时，在文件所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.9.tgz).Path`。使用绝对路径可以避免 pnpm 从 profile 目录查找文件。保留原压缩包，以便将来重新安装本地依赖。
+在文件所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.9.tgz).Path --ignore-scripts`，将 `desktop` 换成实际 profile。使用绝对路径可以避免 pnpm 从 profile 目录查找文件。保留原压缩包，以便将来重新安装本地依赖。
 
 pnpm 安装时可能报告缺少 `@deepseek-ai/dsh-tools` 和 `@deepseek-ai/schemastery`。这两项由宿主在加载时提供。可从源码目录运行 `npm run check:dsh -- --plugin-root "<插件实际安装目录>"`，查看报告中的 `peers` 和 `runtime`。若宿主仍提示版本不兼容，请核对上述版本清单和安装路径，避免手动往 profile 里补装另一套 SDK。独立 CLI 或 MCP 仍需正常安装 npm 依赖。
 

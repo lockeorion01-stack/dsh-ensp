@@ -4,7 +4,9 @@
 
 **1.1.9 支持 DSH `0.4.0-rc.1`。** 升级 DSH 后若旧插件无法加载，请在原 profile 安装 1.1.9 并重载。新版会跟随会话切换工作区，也能按调用 ID 找回原生工具和 PTC 子调用的失败记录。[查看兼容版本和升级步骤](docs/releases/1.1.9.zh-CN.md)
 
-[npm 包](https://www.npmjs.com/package/dsh-ensp-fusion) · [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.9) · [更新说明](docs/releases/1.1.9.zh-CN.md) · [快速开始](#快速开始) · [来源与许可](#来源与许可)
+[下载 1.1.9 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz) · [GitHub 预发布版与校验值](https://github.com/lockeorion01-stack/dsh-ensp/releases/tag/v1.1.9) · [更新说明](docs/releases/1.1.9.zh-CN.md) · [快速开始](#快速开始) · [来源与许可](#来源与许可)
+
+**安装 1.1.9**　请下载上方的 GitHub 压缩包，在 DSH 插件管理中选择该文件，无需登录 npm。若 [npm 版本页](https://www.npmjs.com/package/dsh-ensp-fusion?activeTab=versions)的 `latest` 仍为 `1.1.8`，直接按包名安装会得到不兼容 DSH `0.4.0-rc.1` 的旧版。
 
 - **准备实验**　50 份实验指导中，47 份可直接生成拓扑和地址配置骨架。使用离线 VRP 指令库查询命令，绘图技能可以检查标签重叠并保存可编辑副本。
 - **执行和验证**　三个入口共用 19 个工具，DSH 还提供 3 个技能。下发前可预览变更，执行后可等待收敛、运行断言、建立工程配置检查点。
@@ -43,18 +45,18 @@
 
 ## 快速开始
 
-### 1. 通过 npm 试用或获取源码
+### 1. 安装 CLI 和 MCP 或获取源码
 
-试用 CLI 和 MCP 时，请进入一个新的工具目录。保留 `--prefix .`，让 npm 在当前目录安装，即使上级目录已有其他项目。最后一条命令会创建一个三设备 OSPF 实验，输出目录须尚不存在。
+将 [1.1.9 压缩包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz) 放进一个新的工具目录，在该目录打开 PowerShell。保留 `--prefix .`，让 npm 在当前目录安装，即使上级目录已有其他项目。最后一条命令会创建一个三设备 OSPF 实验，输出目录须尚不存在。
 
 ```powershell
-npm install --prefix . dsh-ensp-fusion@1.1.9
+npm install --prefix . --ignore-scripts .\dsh-ensp-fusion-1.1.9.tgz
 npx --no-install ensp-fusion-mcp --version
 npx --no-install ensp-fusion scenarios ospf
 npx --no-install ensp-fusion-lab scenario --id ospf-single --out ./ospf-lab
 ```
 
-如果 npm 注册表或镜像暂时找不到 `1.1.9`，可下载 [GitHub 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz) 到工具目录，用 `npm install --prefix . .\dsh-ensp-fusion-1.1.9.tgz` 替换第一条命令。安装依赖仍需访问 npm 或已缓存相应依赖。
+版本检查应输出 `1.1.9`。安装依赖需要访问 npm 或已缓存相应依赖。若使用镜像，请以实际安装的版本为准。
 
 使用 DSH 时可直接跳到第 3 步。运行仓库示例或复现开发环境时，按以下步骤安装对应版本的源码。
 
@@ -93,15 +95,15 @@ node bin/ensp-fusion.mjs call ensp_cli (Join-Path $Lab 'cli-plan.json') $Lab
 
 ### 3. 选择调用入口
 
-**DSH 插件**　可在插件管理中选择 [1.1.9 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz)，也可从 npm 安装。以下以 `desktop` 为例，请替换为实际使用的 profile。
+**DSH 插件**　保存会话并备份配置。在插件管理中选择 [1.1.9 安装包](https://github.com/lockeorion01-stack/dsh-ensp/releases/download/v1.1.9/dsh-ensp-fusion-1.1.9.tgz)，或在下载目录用命令行安装。以下以 `desktop` 为例，请替换为实际使用的 profile。
 
 使用独立 DSH CLI 安装插件时，先运行 `pnpm --version` 确认该命令可用。本次验证使用 `pnpm@11.22.0`。
 
 ```powershell
-dsh plugin --profile desktop add dsh-ensp-fusion@1.1.9
+dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.9.tgz).Path --ignore-scripts
 ```
 
-如果使用已下载的压缩包，请在其所在目录执行 `dsh plugin --profile desktop add (Resolve-Path .\dsh-ensp-fusion-1.1.9.tgz).Path`。两种安装方式任选一种。
+请保留原压缩包，以便 pnpm 重新安装本地依赖。绝对路径可避免 pnpm 从 profile 目录查找文件。
 
 首次接入请按[DSH 配置说明](docs/DEPLOYMENT.zh-CN.md#4-dsh接入)检查 bundle 是否启用。升级后重载插件，调用 `ensp_status`，核对 `build.version`、`build.root` 和 `build.fingerprint`。如果更换了安装目录，请保存会话并完整重启宿主。
 
