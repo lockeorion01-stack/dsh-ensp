@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { supportedDshVersions, unsupportedDshVersions } from './dsh-versions.mjs'
+import { dshHosts, supportedDshVersions, unsupportedDshVersions } from './dsh-versions.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
@@ -43,13 +43,15 @@ async function verify(hostModules) {
     return { runtime: version, compatible }
   })
   const priorVersions = ['0.3.0-rc.1','0.3.0-rc.2','0.3.0-rc.3','0.3.0-rc.4','0.3.0-rc.5','0.4.0-alpha.1']
-  const prior = { ...manifest, version: '1.1.8', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': priorVersions.join(' || ') } }
-  for (const version of supportedDshVersions) {
-    assert.equal(boot.evaluatePluginCompatibility(prior, {}, version) === undefined, priorVersions.includes(version), `1.1.8 on ${version}`)
-  }
-  const previous = { ...manifest, version: '1.1.7', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.3.0-rc.1' } }
-  for (const version of supportedDshVersions) {
-    assert.equal(boot.evaluatePluginCompatibility(previous, {}, version) === undefined, version === '0.3.0-rc.1', `1.1.7 on ${version}`)
+  for (const [release, versions] of [
+    ['1.1.7', ['0.3.0-rc.1']],
+    ['1.1.8', priorVersions],
+    ['1.1.9', [...priorVersions, '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1']],
+  ]) {
+    const prior = { ...manifest, version: release, peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': versions.join(' || ') } }
+    for (const version of supportedDshVersions) {
+      assert.equal(boot.evaluatePluginCompatibility(prior, {}, version) === undefined, versions.includes(version), `${release} on ${version}`)
+    }
   }
   const old = { ...manifest, version: '1.1.0', peerDependencies: { ...manifest.peerDependencies, '@deepseek-ai/dsh-tools': '0.0.1-rc.1' } }
   assert.deepEqual(boot.evaluatePluginCompatibility(old, {}, runtime)?.requirements, { '@deepseek-ai/dsh-tools': '0.0.1-rc.1' })
@@ -77,6 +79,19 @@ async function verify(hostModules) {
     const entries = layer?.patches.flatMap(patch => patch.insert ?? []).filter(entry => entry.name === manifest.name)
     assert.equal(entries?.length, 1, 'DSH must load the plugin exactly once from its bundle patch')
     assert.equal(await realpath(layer.packageDir), await realpath(pluginRoot))
+    const extraChecks = []
+    let config = entries[0].config
+    if (dshHosts[runtime].ptc) {
+      // The CLI's --dump-config lists unmerged layers. Check the actual merge,
+      // including an override in the user layer, without writing to a profile.
+      const userPatch = { id: 'ensp-fusion', config: { timeoutMs: 173421 } }
+      const merged = boot.composeEntries([...profile.layers.map(item => item.patches), profile.patches, [userPatch]])
+      const active = merged.filter(entry => entry.name === manifest.name)
+      assert.equal(active.length, 1, 'user patch must target a single installed plugin')
+      assert.equal(active[0].config.timeoutMs, userPatch.config.timeoutMs)
+      config = active[0].config
+      extraChecks.push('host composes the profile override without duplicating the plugin')
+    }
     const resolution = await boot.createRuntimeResolution({ installAnchor, home, profile })
     fibers.push(await ctx.plugin(boot.PluginPackages, { resolution }))
     const fromPlugin = createRequire(join(pluginRoot, 'index.js'))
@@ -95,10 +110,10 @@ async function verify(hostModules) {
     fibers.push(await ctx.plugin(ToolsService))
     fibers.push(await ctx.plugin(SkillRegistry, {}))
     assert.equal(entries[0].id, plugin.name)
-    const mounted = await ctx.plugin(plugin, plugin.Config(entries[0].config))
+    const mounted = await ctx.plugin(plugin, plugin.Config(config))
     fibers.push(mounted)
     let disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
-    const extraChecks = []
+    let ptcVerified = false
     try {
       assert.equal(ctx.tools.getAll().length, 19)
       const skills = await ctx.skills.list({ cwd })
@@ -221,7 +236,7 @@ async function verify(hostModules) {
       })).results[0].result
       assert.equal(switched.value?.preview, 'active project', JSON.stringify(switched))
       extraChecks.push('active DSH workspace overrides the initial session directory')
-      if (runtime === '0.4.0-rc.1') {
+      if (dshHosts[runtime].ptc) {
         const events = []
         const id = 'host-early-error'
         const invalid = await ctx.tools.execute({
@@ -248,6 +263,7 @@ async function verify(hostModules) {
         const failedCall = await verifyPtc(ctx, host, ToolStep, cwd, initialCwd, names)
         disposeRoot = ctx.tools.setRoot(new NativeToolRegistry())
         await checkPtcExport(call, cwd, failedCall)
+        ptcVerified = true
         extraChecks.push('PTC registry declares all 19 signatures', 'PTC binding dispatch with an in-memory driver',
           'PTC failed subcall export uses the exact host-generated ID')
       }
@@ -258,6 +274,7 @@ async function verify(hostModules) {
       return {
         ok: true, version: manifest.version, pluginRoot, runtime, compatibility, peers,
         profile_source: installedHome ? 'cli-install' : 'linked',
+        ptc_registry_verified: ptcVerified,
         checks: [
           'host compatibility without exemptions', 'verified DSH compatibility boundaries', 'prior manifest boundaries',
           'disposable profile loaded bundle patch', 'SDK peers resolved from host', '19 tools registered',

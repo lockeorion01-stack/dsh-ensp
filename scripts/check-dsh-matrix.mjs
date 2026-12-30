@@ -22,10 +22,10 @@ const { values: { offline, cli, host: selectedHost } } = parseArgs({
 if (selectedHost !== undefined) assert.ok(Object.hasOwn(dshHosts, selectedHost), `unverified host: ${selectedHost}`)
 const versions = selectedHost === undefined ? Object.keys(dshHosts) : [selectedHost]
 
-function hostDependencies(version, { cordis, plugins, schema }) {
+function hostDependencies(version, { cordis, plugins, schema, ptc }) {
   return {
     ...Object.fromEntries(services.map(name => ['@deepseek-ai/' + name, version])),
-    ...(version === '0.4.0-rc.1' ? { '@deepseek-ai/dsh-tool-registry-ptc': version } : {}),
+    ...(ptc ? { '@deepseek-ai/dsh-tool-registry-ptc': version } : {}),
     '@deepseek-ai/cordis': cordis,
     '@deepseek-ai/cordis-plugin-group': plugins,
     '@deepseek-ai/cordis-plugin-include': plugins,
@@ -98,6 +98,7 @@ try {
     assert.ok(result.status === 0 && report.ok, `DSH ${version}: ${report.error || result.stderr || result.status}`)
     assert.equal(report.runtime, version)
     assert.equal(report.profile_source, cli ? 'cli-install' : 'linked')
+    assert.equal(report.ptc_registry_verified, Boolean(host.ptc), `DSH ${version}: unexpected PTC coverage`)
     // Full CLI installs can select a newer compatible stable patch via npm.
     if (!cli) assert.equal(report.peers['@deepseek-ai/schemastery'], host.schema)
     assert.equal(report.version, pack.version)

@@ -19,7 +19,7 @@ import { dshHosts, supportedDshVersions, unsupportedDshVersions } from '../scrip
 test('DSH peers cover only verified hosts and the development SDK stays in sync', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], supportedDshVersions.join(' || '))
-  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'], '~3.20.0 || 3.20.2-alpha.3 || 3.20.2-alpha.4 || ~3.21.0')
+  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'], '~3.20.0 || 3.20.2-alpha.3 || 3.20.2-alpha.4 || ~3.21.0 || 3.21.1-alpha.1')
   assert.ok(unsupportedDshVersions.every(version => !Object.hasOwn(dshHosts, version)))
   const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
   assert.deepEqual(lock.packages[''].peerDependencies, manifest.peerDependencies)
@@ -27,12 +27,22 @@ test('DSH peers cover only verified hosts and the development SDK stays in sync'
   // engines.dsh would override peer matching in the host.
   assert.equal(manifest.engines.dsh, undefined)
   const expected = manifest.devDependencies['@deepseek-ai/dsh-tools']
-  assert.equal(expected, '0.4.0-rc.1')
+  assert.equal(expected, '0.4.0-rc.2')
   assert.equal(lock.packages['node_modules/@deepseek-ai/schemastery'].version, dshHosts[expected].schema)
   assert.ok(supportedDshVersions.includes(expected), `unverified SDK: ${expected}`)
   for (const name of ['dsh-tools', 'dsh-session-data', 'dsh-session-projection', 'dsh-system-prompt']) {
     const url = new URL(`../node_modules/@deepseek-ai/${name}/package.json`, import.meta.url)
     assert.equal(JSON.parse(await readFile(url, 'utf8')).version, expected, name)
+  }
+})
+
+test('DSH 0.4 hosts with PTC exercise the registry and their matching peer versions', () => {
+  const ptcHosts = supportedDshVersions.filter(version => dshHosts[version].ptc)
+  assert.deepEqual(ptcHosts, ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1'])
+  assert.equal(dshHosts['0.4.0-rc.2'].schema, '3.21.0')
+  assert.equal(dshHosts['0.4.1-alpha.1'].schema, '3.21.1-alpha.1')
+  for (const version of ['0.4.0-rc.3', '0.4.0', '0.4.1-alpha.2', '0.4.1']) {
+    assert.ok(unsupportedDshVersions.includes(version), `missing compatibility control: ${version}`)
   }
 })
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-ensp-fusion",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "type": "module",
   "description": "Huawei eNSP automation for DSH, MCP and CLI: topology, device configuration, convergence checks, project checkpoints and redacted evidence reports",
   "icon": "./icon.svg",
@@ -72,13 +72,13 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4 || 0.3.0-rc.5 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1",
-    "@deepseek-ai/schemastery": "~3.20.0 || 3.20.2-alpha.3 || 3.20.2-alpha.4 || ~3.21.0"
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4 || 0.3.0-rc.5 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1 || 0.4.0-rc.2 || 0.4.1-alpha.1",
+    "@deepseek-ai/schemastery": "~3.20.0 || 3.20.2-alpha.3 || 3.20.2-alpha.4 || ~3.21.0 || 3.21.1-alpha.1"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-session-data": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-session-projection": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-session-data": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-session-projection": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.2",
     "@deepseek-ai/schemastery": "3.21.0"
   }
 }
